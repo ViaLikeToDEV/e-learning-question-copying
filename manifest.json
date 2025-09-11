@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Copy Question Text",
+  "version": "1.0",
+  "description": "เพิ่มปุ่ม Copy ข้อความโจทย์ด้านล่างของคำถาม",
+  "permissions": ["clipboardWrite"],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"]
+    }
+  ]
+}
