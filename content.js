@@ -6,12 +6,15 @@ copyAllBtn.style.position = "fixed";
 copyAllBtn.style.top = "10px";
 copyAllBtn.style.right = "10px";
 copyAllBtn.style.zIndex = "9999";
-copyAllBtn.style.padding = "8px 14px";
-copyAllBtn.style.background = "#ff9800";
-copyAllBtn.style.color = "white";
-copyAllBtn.style.border = "none";
-copyAllBtn.style.borderRadius = "6px";
-copyAllBtn.style.cursor = "pointer";
+copyAllBtn.style.padding = "8px 18px"; // smaller
+copyAllBtn.style.borderRadius = "120px"; // smaller radius
+copyAllBtn.style.background = "rgba(30, 30, 30, 0.95)";
+copyAllBtn.style.color = "#fff";
+copyAllBtn.style.boxShadow = "0 2px 12px 0 rgba(0,0,0,0.25)";
+copyAllBtn.style.border = "1px solid #444";
+copyAllBtn.style.textShadow = "0 1px 2px #000a";
+copyAllBtn.style.backdropFilter = "blur(0.5px)"; // less blur
+copyAllBtn.style.transition = "box-shadow 0.3s, background 0.3s";
 document.body.appendChild(copyAllBtn);
 
 copyAllBtn.addEventListener("click", () => {
@@ -60,14 +63,17 @@ questions.forEach((q, idx) => {
 
   const copyBtn = document.createElement("button");
   copyBtn.innerText = "📋 Copy ข้อนี้";
-  copyBtn.type = "button"; // ป้องกันการ submit
-  copyBtn.style.marginTop = "10px";
-  copyBtn.style.padding = "6px 12px";
-  copyBtn.style.borderRadius = "5px";
-  copyBtn.style.cursor = "pointer";
-  copyBtn.style.background = "#28a745";
-  copyBtn.style.color = "white";
-  copyBtn.style.border = "none";
+  copyBtn.type = "button";
+  copyBtn.style.marginTop = "8px";
+  copyBtn.style.padding = "7px 14px"; // smaller
+  copyBtn.style.borderRadius = "120px"; // smaller radius
+  copyBtn.style.background = "rgba(40, 40, 40, 0.95)";
+  copyBtn.style.color = "#fff";
+  copyBtn.style.boxShadow = "0 2px 8px 0 rgba(0,0,0,0.18)";
+  copyBtn.style.border = "1px solid #444";
+  copyBtn.style.textShadow = "0 1px 2px #000a";
+  copyBtn.style.backdropFilter = "blur(0.3px)"; // less blur
+  copyBtn.style.transition = "box-shadow 0.3s, background 0.3s";
 
   copyBtn.addEventListener("click", () => {
     navigator.clipboard.writeText(textToCopy).then(() => {
