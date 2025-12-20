@@ -13,7 +13,41 @@ controlsContainer.style.border = "1px solid #555";
 controlsContainer.style.borderRadius = "12px";
 controlsContainer.style.boxShadow = "0 2px 12px 0 rgba(0,0,0,0.35)";
 controlsContainer.style.backdropFilter = "blur(8px)";
+controlsContainer.style.cursor = "grab";
+controlsContainer.style.userSelect = "none";
 document.body.appendChild(controlsContainer);
+
+// === Draggable functionality ===
+let isDragging = false;
+let dragOffsetX = 0;
+let dragOffsetY = 0;
+
+controlsContainer.addEventListener("mousedown", (e) => {
+  isDragging = true;
+  dragOffsetX = e.clientX - controlsContainer.getBoundingClientRect().left;
+  dragOffsetY = e.clientY - controlsContainer.getBoundingClientRect().top;
+  controlsContainer.style.cursor = "grabbing";
+});
+
+document.addEventListener("mousemove", (e) => {
+  if (isDragging) {
+    controlsContainer.style.right = "auto";
+    controlsContainer.style.top = (e.clientY - dragOffsetY) + "px";
+    controlsContainer.style.left = (e.clientX - dragOffsetX) + "px";
+  }
+});
+
+document.addEventListener("mouseup", () => {
+  isDragging = false;
+  controlsContainer.style.cursor = "grab";
+});
+
+controlsContainer.addEventListener("mouseleave", () => {
+  if (isDragging) {
+    isDragging = false;
+    controlsContainer.style.cursor = "grab";
+  }
+});
 
 // === Global toggle for including choices ===
 const toggleContainer = document.createElement("div");
