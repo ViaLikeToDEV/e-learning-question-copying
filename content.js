@@ -15,6 +15,7 @@ controlsContainer.style.boxShadow = "0 2px 12px 0 rgba(0,0,0,0.35)";
 controlsContainer.style.backdropFilter = "blur(8px)";
 controlsContainer.style.cursor = "grab";
 controlsContainer.style.userSelect = "none";
+controlsContainer.style.touchAction = "none";
 document.body.appendChild(controlsContainer);
 
 // === Draggable functionality ===
@@ -23,31 +24,32 @@ let dragOffsetX = 0;
 let dragOffsetY = 0;
 
 controlsContainer.addEventListener("mousedown", (e) => {
-  isDragging = true;
-  dragOffsetX = e.clientX - controlsContainer.getBoundingClientRect().left;
-  dragOffsetY = e.clientY - controlsContainer.getBoundingClientRect().top;
-  controlsContainer.style.cursor = "grabbing";
+  // Only drag if clicking on the container itself, not on buttons/inputs
+  if (e.target === controlsContainer || e.target.parentElement === controlsContainer) {
+    isDragging = true;
+    dragOffsetX = e.clientX - controlsContainer.getBoundingClientRect().left;
+    dragOffsetY = e.clientY - controlsContainer.getBoundingClientRect().top;
+    controlsContainer.style.cursor = "grabbing";
+    controlsContainer.style.pointerEvents = "none";
+    e.preventDefault();
+  }
 });
 
 document.addEventListener("mousemove", (e) => {
   if (isDragging) {
     controlsContainer.style.right = "auto";
-    controlsContainer.style.top = (e.clientY - dragOffsetY) + "px";
-    controlsContainer.style.left = (e.clientX - dragOffsetX) + "px";
+    controlsContainer.style.top = Math.max(0, e.clientY - dragOffsetY) + "px";
+    controlsContainer.style.left = Math.max(0, e.clientX - dragOffsetX) + "px";
   }
-});
+}, { passive: true });
 
 document.addEventListener("mouseup", () => {
-  isDragging = false;
-  controlsContainer.style.cursor = "grab";
-});
-
-controlsContainer.addEventListener("mouseleave", () => {
   if (isDragging) {
     isDragging = false;
     controlsContainer.style.cursor = "grab";
+    controlsContainer.style.pointerEvents = "auto";
   }
-});
+}, { passive: true });
 
 // === Global toggle for including choices ===
 const toggleContainer = document.createElement("div");
