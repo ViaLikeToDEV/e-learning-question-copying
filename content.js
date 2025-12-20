@@ -13,9 +13,7 @@ controlsContainer.style.border = "1px solid #555";
 controlsContainer.style.borderRadius = "12px";
 controlsContainer.style.boxShadow = "0 2px 12px 0 rgba(0,0,0,0.35)";
 controlsContainer.style.backdropFilter = "blur(8px)";
-controlsContainer.style.cursor = "grab";
 controlsContainer.style.userSelect = "none";
-controlsContainer.style.touchAction = "none";
 document.body.appendChild(controlsContainer);
 
 // === Draggable functionality ===
@@ -24,13 +22,17 @@ let dragOffsetX = 0;
 let dragOffsetY = 0;
 
 controlsContainer.addEventListener("mousedown", (e) => {
-  // Only drag if clicking on the container itself, not on buttons/inputs
-  if (e.target === controlsContainer || e.target.parentElement === controlsContainer) {
+  // Check if clicked element is a button or input
+  const isClickable = e.target.tagName === "BUTTON" || 
+                      e.target.tagName === "INPUT" || 
+                      e.target.tagName === "LABEL" ||
+                      e.target.closest("label") !== null;
+  
+  if (!isClickable) {
     isDragging = true;
     dragOffsetX = e.clientX - controlsContainer.getBoundingClientRect().left;
     dragOffsetY = e.clientY - controlsContainer.getBoundingClientRect().top;
     controlsContainer.style.cursor = "grabbing";
-    controlsContainer.style.pointerEvents = "none";
     e.preventDefault();
   }
 });
@@ -47,7 +49,6 @@ document.addEventListener("mouseup", () => {
   if (isDragging) {
     isDragging = false;
     controlsContainer.style.cursor = "grab";
-    controlsContainer.style.pointerEvents = "auto";
   }
 }, { passive: true });
 
