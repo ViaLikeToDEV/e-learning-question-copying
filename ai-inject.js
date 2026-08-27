@@ -6,13 +6,9 @@
 const COMPOSER_WAIT_MS = 15000;
 const COMPOSER_POLL_MS = 200;
 
-const REPLY_WAIT_MS = 5 * 60 * 1000; // เผื่อผู้ใช้นั่งแก้ prompt ก่อนกดส่ง
-const REPLY_POLL_MS = 500;
-const REPLY_STABLE_READS = 3; // อ่านได้ค่าเดิม 3 ครั้งติด (~1.5 วิ) = พิมพ์จบ
-
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
+const REPLY_WAIT_MS = 15 * 60 * 1000; // เผื่อผู้ใช้นั่งแก้ prompt ก่อนกดส่ง
+const REPLY_IDLE_MS = 2000; // สำรอง: ไม่มีอะไรขยับ 2 วิ = พิมพ์จบ
+const REPLY_HEARTBEAT_MS = 1000; // ตัวสำรองของ MutationObserver (ถูก throttle ได้)
 
 function findTargetKeyForHost() {
   const host = location.hostname;
@@ -128,38 +124,98 @@ function queryReplies(target) {
   return [];
 }
 
-// รอข้อความตอบใหม่ (เกิน baseline) แล้วรอจนข้อความนิ่ง = สตรีมจบ
-async function watchForReply(target) {
-  const baseline = queryReplies(target).length;
-  const deadline = Date.now() + REPLY_WAIT_MS;
-
-  let lastText = "";
-  let sameReads = 0;
-
-  while (Date.now() < deadline) {
-    await sleep(REPLY_POLL_MS);
-
-    const replies = queryReplies(target);
-    if (replies.length <= baseline) continue;
-
-    const text = replies[replies.length - 1].innerText.trim();
-    if (!text) continue;
-
-    if (text === lastText) {
-      sameReads += 1;
-      if (sameReads >= REPLY_STABLE_READS) return text;
-    } else {
-      lastText = text;
-      sameReads = 1;
-    }
-  }
-
-  return null;
+// เว็บ AI กำลังพิมพ์อยู่ไหม (ปุ่ม Stop / data-is-streaming)
+function isStreaming(target) {
+  return (target.streamingSelectors || []).some(
+    selector => document.querySelector(selector) !== null
+  );
 }
 
-async function collectReply(targetKey) {
+function lastReplyText(target) {
+  const replies = queryReplies(target);
+  if (replies.length === 0) return "";
+  return readNodeText(replies[replies.length - 1]);
+}
+
+let activeWatch = null; // ให้ปุ่ม "ดึงคำตอบตอนนี้" สั่งจบได้
+
+// MutationObserver เป็นตัวขับหลัก จึงยังทำงานเมื่อผู้ใช้สลับไปแท็บอื่น
+// (setInterval ในแท็บพื้นหลังถูก Chrome throttle เหลือ ~1 ครั้ง/นาที)
+function watchForReply(target) {
+  return new Promise(resolve => {
+    // baseline เป็น "ข้อความ" ไม่ใช่จำนวน node เพราะเว็บ AI unmount
+    // ข้อความที่เลื่อนพ้นจอ ทำให้จำนวนลดกลับได้
+    const baselineText = lastReplyText(target);
+
+    let bestText = "";
+    let sawStreaming = false;
+    let lastChangeAt = Date.now();
+    let deadline = Date.now() + REPLY_WAIT_MS;
+    let done = false;
+
+    const finish = value => {
+      if (done) return;
+      done = true;
+      observer.disconnect();
+      clearInterval(heartbeat);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      activeWatch = null;
+      resolve(value || null);
+    };
+
+    const check = () => {
+      if (done) return;
+
+      const text = lastReplyText(target);
+      // เก็บข้อความที่ยาวที่สุด เผื่อ node ถูก unmount กลางทาง
+      if (text && text !== baselineText && text.length > bestText.length) {
+        bestText = text;
+        lastChangeAt = Date.now();
+      }
+
+      if (isStreaming(target)) {
+        sawStreaming = true;
+        lastChangeAt = Date.now();
+        deadline = Date.now() + REPLY_WAIT_MS; // เริ่มพิมพ์แล้ว ต่ออายุให้
+        return;
+      }
+
+      // เคยเห็นสัญญาณกำลังพิมพ์ แล้วหายไป = จบแน่นอน
+      if (sawStreaming && bestText) return finish(bestText);
+
+      // สำรองเมื่อ selector ของสัญญาณพัง: ไม่มีอะไรขยับมาสักพัก
+      if (bestText && Date.now() - lastChangeAt > REPLY_IDLE_MS) return finish(bestText);
+
+      if (Date.now() > deadline) finish(bestText);
+    };
+
+    const onVisibilityChange = () => {
+      if (!document.hidden) check();
+    };
+
+    const observer = new MutationObserver(check);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true
+    });
+    const heartbeat = setInterval(check, REPLY_HEARTBEAT_MS);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    activeWatch = {
+      grabNow: () => finish(lastReplyText(target) || bestText)
+    };
+
+    check();
+  });
+}
+
+async function collectReply(targetKey, watchToast) {
   const target = AI_TARGETS[targetKey];
   const reply = await watchForReply(target);
+
+  if (watchToast) watchToast.remove();
 
   if (!reply) {
     showToast("ไม่พบคำตอบจาก AI (หมดเวลารอ)", () => collectReply(targetKey));
@@ -186,8 +242,16 @@ async function attemptInjection(targetKey, text) {
 
   const settings = await loadSettings();
   if (settings.autoFill) {
-    showToast("ใส่คำถามแล้ว — กด Enter เพื่อส่ง แล้วรอคำตอบ", null, 5000);
-    collectReply(targetKey);
+    // toast ค้างไว้จนกว่าจะได้คำตอบ — ปุ่มในนั้นคือทางลัดถ้า auto ไม่จับให้
+    const watchToast = showToast(
+      "ใส่คำถามแล้ว — กด Enter เพื่อส่ง แล้วปล่อยทิ้งไว้ได้เลย",
+      () => {
+        if (activeWatch) activeWatch.grabNow();
+      },
+      0,
+      "ดึงคำตอบตอนนี้"
+    );
+    collectReply(targetKey, watchToast);
   } else {
     showToast("ใส่คำถามแล้ว — กด Enter เพื่อส่ง");
   }

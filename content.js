@@ -319,6 +319,49 @@ templateToggleBtn.style.cursor = "pointer";
 templateToggleBtn.style.fontSize = "13px";
 controlsRow.appendChild(templateToggleBtn);
 
+// === ปุ่มเติมคำตอบล่าสุด (โผล่เมื่อหน้านี้มี cache) ===
+// MOOC ไม่จำคำตอบให้จนกว่าจะกด Save/Submit เผลอ refresh แล้วคำตอบหาย
+let cachedReply = null;
+
+const refillBtn = document.createElement("button");
+refillBtn.innerText = "♻ เติมคำตอบล่าสุด";
+refillBtn.type = "button";
+refillBtn.title = "เติมคำตอบชุดล่าสุดที่ AI ตอบไว้สำหรับหน้านี้";
+refillBtn.style.display = "none";
+refillBtn.style.padding = "7px 12px";
+refillBtn.style.borderRadius = "6px";
+refillBtn.style.background = "rgba(60, 60, 60, 0.9)";
+refillBtn.style.color = "#e0e0e0";
+refillBtn.style.border = "1px solid #666";
+refillBtn.style.cursor = "pointer";
+refillBtn.style.fontSize = "12px";
+refillBtn.style.whiteSpace = "nowrap";
+controlsRow.insertBefore(refillBtn, templateToggleBtn);
+
+refillBtn.addEventListener("click", () => {
+  if (cachedReply) fillAnswers(cachedReply);
+});
+
+function pageKey() {
+  const problem = document.querySelector(".problems-wrapper[data-problem-id]");
+  const id = problem ? problem.getAttribute("data-problem-id") : "";
+  return id || location.pathname;
+}
+
+function formatAge(savedAt) {
+  const minutes = Math.round((Date.now() - savedAt) / 60000);
+  if (minutes < 1) return "เมื่อครู่";
+  if (minutes < 60) return `${minutes} นาทีก่อน`;
+  return `${Math.round(minutes / 60)} ชั่วโมงก่อน`;
+}
+
+loadAnswerCache(pageKey()).then(entry => {
+  if (!entry || !entry.replyText) return;
+  cachedReply = entry.replyText;
+  refillBtn.innerText = `♻ เติมคำตอบล่าสุด (${formatAge(entry.savedAt)})`;
+  refillBtn.style.display = "";
+});
+
 const templateBox = document.createElement("textarea");
 templateBox.value = DEFAULT_TEMPLATE;
 templateBox.spellcheck = false;
@@ -546,6 +589,26 @@ function fillAnswers(replyText) {
   }
   message += " — ตรวจก่อนกด Submit เอง";
   showToast(message, null, 8000);
+
+  if (filled > 0) {
+    // เก็บคำตอบดิบไว้เติมซ้ำได้ ถ้าเผลอ refresh
+    cachedReply = replyText;
+    saveAnswerCache(pageKey(), replyText);
+    refillBtn.innerText = "♻ เติมคำตอบล่าสุด (เมื่อครู่)";
+    refillBtn.style.display = "";
+
+    // หน่วงให้ XBlock รับค่า radio ครบก่อน แล้วค่อยให้ MOOC จำคำตอบไว้ที่ server
+    setTimeout(saveQuizAnswers, 300);
+  }
+}
+
+// กดปุ่ม Save ของข้อสอบ (คนละปุ่มกับ Submit และไม่กิน attempt)
+function saveQuizAnswers() {
+  const saveButtons = document.querySelectorAll("button.save.problem-action-btn");
+  if (saveButtons.length === 0) return;
+
+  saveButtons.forEach(button => button.click());
+  showToast("กด Save ของข้อสอบให้แล้ว (ไม่ใช้ attempt)", null, 5000);
 }
 
 let isFilling = false;
