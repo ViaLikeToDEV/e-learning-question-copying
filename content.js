@@ -5,8 +5,9 @@ controlsContainer.style.top = "8px";
 controlsContainer.style.right = "8px";
 controlsContainer.style.zIndex = "9999";
 controlsContainer.style.display = "flex";
-controlsContainer.style.gap = "12px";
-controlsContainer.style.alignItems = "center";
+controlsContainer.style.flexDirection = "column";
+controlsContainer.style.gap = "8px";
+controlsContainer.style.alignItems = "stretch";
 controlsContainer.style.padding = "10px 16px";
 controlsContainer.style.background = "rgba(30, 30, 30, 0.98)";
 controlsContainer.style.border = "1px solid #555";
@@ -16,6 +17,13 @@ controlsContainer.style.backdropFilter = "blur(8px)";
 controlsContainer.style.userSelect = "none";
 document.body.appendChild(controlsContainer);
 
+// แถวปุ่มหลัก (แผงกางลงเป็นแนวตั้งเมื่อเปิดกล่อง template)
+const controlsRow = document.createElement("div");
+controlsRow.style.display = "flex";
+controlsRow.style.gap = "12px";
+controlsRow.style.alignItems = "center";
+controlsContainer.appendChild(controlsRow);
+
 // === Draggable functionality ===
 let isDragging = false;
 let dragOffsetX = 0;
@@ -23,11 +31,13 @@ let dragOffsetY = 0;
 
 controlsContainer.addEventListener("mousedown", (e) => {
   // Check if clicked element is a button or input
-  const isClickable = e.target.tagName === "BUTTON" || 
-                      e.target.tagName === "INPUT" || 
+  const isClickable = e.target.tagName === "BUTTON" ||
+                      e.target.tagName === "INPUT" ||
                       e.target.tagName === "LABEL" ||
+                      e.target.tagName === "TEXTAREA" ||
+                      e.target.tagName === "SELECT" ||
                       e.target.closest("label") !== null;
-  
+
   if (!isClickable) {
     isDragging = true;
     dragOffsetX = e.clientX - controlsContainer.getBoundingClientRect().left;
@@ -52,40 +62,158 @@ document.addEventListener("mouseup", () => {
   }
 }, { passive: true });
 
+// === Checkbox ในแผง ===
+function createToggle(text, checked, title) {
+  const container = document.createElement("div");
+  container.style.display = "flex";
+  container.style.alignItems = "center";
+  container.style.gap = "8px";
+  container.style.padding = "4px 8px";
+  container.style.background = "rgba(60, 60, 60, 0.8)";
+  container.style.borderRadius = "6px";
+  container.style.border = "1px solid #666";
+  if (title) container.title = title;
+
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.checked = checked;
+  input.style.cursor = "pointer";
+  input.style.width = "18px";
+  input.style.height = "18px";
+  input.style.accentColor = "#4CAF50";
+
+  const label = document.createElement("label");
+  label.innerText = text;
+  label.style.cursor = "pointer";
+  label.style.fontSize = "12px";
+  label.style.color = "#e0e0e0";
+  label.style.fontWeight = "500";
+  label.style.userSelect = "none";
+  label.style.margin = "0";
+  label.style.whiteSpace = "nowrap";
+
+  label.addEventListener("click", () => {
+    input.click();
+  });
+
+  container.appendChild(input);
+  container.appendChild(label);
+  controlsRow.appendChild(container);
+  return input;
+}
+
 // === Global toggle for including choices ===
-const toggleContainer = document.createElement("div");
-toggleContainer.style.display = "flex";
-toggleContainer.style.alignItems = "center";
-toggleContainer.style.gap = "8px";
-toggleContainer.style.padding = "4px 8px";
-toggleContainer.style.background = "rgba(60, 60, 60, 0.8)";
-toggleContainer.style.borderRadius = "6px";
-toggleContainer.style.border = "1px solid #666";
+const globalToggle = createToggle("Include Choices", true);
 
-const globalToggle = document.createElement("input");
-globalToggle.type = "checkbox";
-globalToggle.checked = true;
-globalToggle.style.cursor = "pointer";
-globalToggle.style.width = "18px";
-globalToggle.style.height = "18px";
-globalToggle.style.accentColor = "#4CAF50";
+// === Auto-Fill: เอาคำตอบจากแท็บ AI กลับมาติ๊กให้ ===
+const autoFillToggle = createToggle(
+  "Auto-Fill",
+  false,
+  "เมื่อ AI ตอบเสร็จ ให้ติ๊กคำตอบในข้อสอบอัตโนมัติ (ไม่กด Submit ให้)"
+);
 
-const toggleText = document.createElement("label");
-toggleText.innerText = "Include Choices";
-toggleText.style.cursor = "pointer";
-toggleText.style.fontSize = "12px";
-toggleText.style.color = "#e0e0e0";
-toggleText.style.fontWeight = "500";
-toggleText.style.userSelect = "none";
-toggleText.style.margin = "0";
-
-toggleText.addEventListener("click", () => {
-  globalToggle.click();
+autoFillToggle.addEventListener("change", () => {
+  saveSettings({ autoFill: autoFillToggle.checked });
 });
 
-toggleContainer.appendChild(globalToggle);
-toggleContainer.appendChild(toggleText);
-controlsContainer.appendChild(toggleContainer);
+// === เก็บโจทย์ + ตัวเลือกของทุกข้อไว้เป็น object เดียวกัน ===
+// ใช้ร่วมกันทั้งปุ่ม Copy, ปุ่ม Send to AI และการเติมคำตอบ
+function collectChoices(root, selector) {
+  const choices = [];
+  root.querySelectorAll(selector).forEach(el => {
+    const text = el.innerText.trim();
+    if (!text) return;
+    choices.push({
+      el: el,
+      input: el.querySelector("input[type=radio], input[type=checkbox]"),
+      text: text
+    });
+  });
+  return choices;
+}
+
+function collectQuestions() {
+  const questions = [];
+
+  // Target legend elements with Thai question text
+  document.querySelectorAll("legend.response-fieldset-legend").forEach(legend => {
+    const fieldset = legend.closest("fieldset");
+    questions.push({
+      kind: "legend",
+      node: legend,
+      questionText: legend.innerText.trim(),
+      choices: fieldset ? collectChoices(fieldset, ".response-label.field-label") : []
+    });
+  });
+
+  // Traditional Moodle formulation questions
+  document.querySelectorAll(".formulation.clearfix").forEach(q => {
+    const qtextDiv = q.querySelector(".qtext");
+    if (!qtextDiv) return;
+
+    const answerDiv = q.querySelector(".answer");
+    questions.push({
+      kind: "formulation",
+      node: q,
+      questionText: qtextDiv.innerText.trim(),
+      choices: answerDiv ? collectChoices(answerDiv, ".d-flex.w-auto") : []
+    });
+  });
+
+  // Open edX (BUU MOOC): โจทย์อยู่ใน <p> ก่อนหน้า .wrapper-problem-response
+  document.querySelectorAll(".wrapper-problem-response").forEach(wrapper => {
+    questions.push({
+      kind: "wrapper",
+      node: wrapper,
+      questionText: findWrapperQuestionText(wrapper),
+      choices: collectChoices(wrapper, ".response-label.field-label")
+    });
+  });
+
+  return questions;
+}
+
+function findWrapperQuestionText(wrapper) {
+  let node = wrapper.previousElementSibling;
+  while (node) {
+    const text = node.innerText.trim();
+    if (text) return text;
+    node = node.previousElementSibling;
+  }
+  return wrapper.getAttribute("aria-label") || "";
+}
+
+function buildQuestionText(question, idx, includeChoices) {
+  let text = `คำถาม ${idx + 1}: ` + question.questionText;
+
+  // แบบ formulation ต่อท้ายตัวเลือกดิบเสมอ (พฤติกรรมเดิม)
+  if (question.kind === "formulation") {
+    question.choices.forEach(choice => {
+      text += "\n" + choice.text;
+    });
+    return text;
+  }
+
+  if (includeChoices && question.choices.length > 0) {
+    text += "\n\nตัวเลือก:\n";
+    question.choices.forEach((choice, i) => {
+      text += `${i + 1}. ${choice.text}\n`;
+    });
+  }
+
+  return text;
+}
+
+// เก็บครั้งเดียวตอนโหลด — ปุ่มรายข้อและการเติมคำตอบใช้ลำดับเดียวกันนี้
+const questionList = collectQuestions();
+
+function collectAllQuestions() {
+  let allText = "";
+  questionList.forEach((question, idx) => {
+    allText += buildQuestionText(question, idx, globalToggle.checked) + "\n\n";
+  });
+  return allText;
+}
 
 // === ปุ่ม Copy All (อยู่ในคอนเทนเนอร์ top controls) ===
 const copyAllBtn = document.createElement("button");
@@ -114,155 +242,336 @@ copyAllBtn.addEventListener("mouseout", () => {
   copyAllBtn.style.boxShadow = "0 2px 8px 0 rgba(0,0,0,0.25)";
 });
 
-controlsContainer.appendChild(copyAllBtn);
+controlsRow.appendChild(copyAllBtn);
 
 copyAllBtn.addEventListener("click", () => {
-  let allText = "";
-
-  // Target legend elements with Thai question text
-  const legends = document.querySelectorAll("legend.response-fieldset-legend");
-  legends.forEach((legend, idx) => {
-    let text = `คำถาม ${idx + 1}: ` + legend.innerText.trim();
-    
-    // Add choices if toggle is checked
-    if (globalToggle.checked) {
-      const fieldset = legend.closest("fieldset");
-      if (fieldset) {
-        const labels = fieldset.querySelectorAll(".response-label.field-label");
-        if (labels.length > 0) {
-          text += "\n\nตัวเลือก:\n";
-          labels.forEach((label, i) => {
-            const labelText = label.innerText.trim();
-            if (labelText) {
-              text += `${i + 1}. ${labelText}\n`;
-            }
-          });
-        }
-      }
-    }
-    
-    allText += text + "\n\n";
-  });
-
-  // Also include traditional formulation questions
-  const questions = document.querySelectorAll(".formulation.clearfix");
-  questions.forEach((q, idx) => {
-    const qtextDiv = q.querySelector(".qtext");
-    const answerDiv = q.querySelector(".answer");
-
-    let text = `คำถาม ${legends.length + idx + 1}: ` + (qtextDiv ? qtextDiv.innerText.trim() : "");
-
-    if (answerDiv) {
-      const answers = answerDiv.querySelectorAll(".d-flex.w-auto");
-      answers.forEach(ans => {
-        text += "\n" + ans.innerText.trim();
-      });
-    }
-
-    allText += text + "\n\n";
-  });
-
-  navigator.clipboard.writeText(allText).then(() => {
+  navigator.clipboard.writeText(collectAllQuestions()).then(() => {
     copyAllBtn.innerText = "✅ คัดลอกทั้งหมดแล้ว!";
     setTimeout(() => copyAllBtn.innerText = "📋 Copy All Questions", 2000);
   });
 });
 
-// === ปุ่ม Copy แยกแต่ละข้อ (Legend elements) ===
-const legends = document.querySelectorAll("legend.response-fieldset-legend");
+// === ส่งคำถามเข้าช่องแชท AI ===
+let currentTemplate = DEFAULT_TEMPLATE;
 
-legends.forEach((legend, idx) => {
-  const fieldset = legend.closest("fieldset");
-  const legendText = legend.innerText.trim();
-  
-  // Get all choices from the fieldset
-  const choices = [];
-  if (fieldset) {
-    const labels = fieldset.querySelectorAll(".response-label.field-label");
-    labels.forEach(label => {
-      const text = label.innerText.trim();
-      if (text) choices.push(text);
-    });
+const sendAllBtn = document.createElement("button");
+sendAllBtn.innerText = "🤖 Send to AI";
+sendAllBtn.type = "button";
+sendAllBtn.style.padding = "8px 18px";
+sendAllBtn.style.borderRadius = "6px";
+sendAllBtn.style.background = "rgba(120, 80, 200, 0.9)";
+sendAllBtn.style.color = "#fff";
+sendAllBtn.style.boxShadow = "0 2px 8px 0 rgba(0,0,0,0.25)";
+sendAllBtn.style.border = "1px solid #8b5cf6";
+sendAllBtn.style.textShadow = "0 1px 2px #000a";
+sendAllBtn.style.transition = "box-shadow 0.3s, background 0.3s, transform 0.15s";
+sendAllBtn.style.cursor = "pointer";
+sendAllBtn.style.fontSize = "13px";
+sendAllBtn.style.fontWeight = "600";
+sendAllBtn.style.whiteSpace = "nowrap";
+
+sendAllBtn.addEventListener("mouseover", () => {
+  sendAllBtn.style.background = "rgba(140, 100, 220, 0.95)";
+  sendAllBtn.style.boxShadow = "0 4px 12px 0 rgba(0,0,0,0.35)";
+});
+
+sendAllBtn.addEventListener("mouseout", () => {
+  sendAllBtn.style.background = "rgba(120, 80, 200, 0.9)";
+  sendAllBtn.style.boxShadow = "0 2px 8px 0 rgba(0,0,0,0.25)";
+});
+
+controlsRow.appendChild(sendAllBtn);
+
+const targetSelect = document.createElement("select");
+targetSelect.style.padding = "7px 10px";
+targetSelect.style.borderRadius = "6px";
+targetSelect.style.background = "rgba(60, 60, 60, 0.9)";
+targetSelect.style.color = "#e0e0e0";
+targetSelect.style.border = "1px solid #666";
+targetSelect.style.cursor = "pointer";
+targetSelect.style.fontSize = "12px";
+targetSelect.style.fontWeight = "500";
+
+Object.keys(AI_TARGETS).forEach(key => {
+  const option = document.createElement("option");
+  option.value = key;
+  option.innerText = AI_TARGETS[key].label;
+  targetSelect.appendChild(option);
+});
+targetSelect.value = DEFAULT_TARGET;
+
+targetSelect.addEventListener("change", () => {
+  saveSettings({ target: targetSelect.value });
+});
+
+controlsRow.appendChild(targetSelect);
+
+const templateToggleBtn = document.createElement("button");
+templateToggleBtn.innerText = "⚙";
+templateToggleBtn.type = "button";
+templateToggleBtn.title = "แก้ไข prompt template";
+templateToggleBtn.style.padding = "7px 12px";
+templateToggleBtn.style.borderRadius = "6px";
+templateToggleBtn.style.background = "rgba(60, 60, 60, 0.9)";
+templateToggleBtn.style.color = "#e0e0e0";
+templateToggleBtn.style.border = "1px solid #666";
+templateToggleBtn.style.cursor = "pointer";
+templateToggleBtn.style.fontSize = "13px";
+controlsRow.appendChild(templateToggleBtn);
+
+const templateBox = document.createElement("textarea");
+templateBox.value = DEFAULT_TEMPLATE;
+templateBox.spellcheck = false;
+templateBox.style.display = "none";
+templateBox.style.width = "320px";
+templateBox.style.height = "110px";
+templateBox.style.padding = "8px 10px";
+templateBox.style.borderRadius = "6px";
+templateBox.style.background = "rgba(20, 20, 20, 0.95)";
+templateBox.style.color = "#e0e0e0";
+templateBox.style.border = "1px solid #666";
+templateBox.style.fontSize = "12px";
+templateBox.style.fontFamily = "monospace";
+templateBox.style.resize = "vertical";
+templateBox.style.userSelect = "text";
+controlsContainer.appendChild(templateBox);
+
+templateToggleBtn.addEventListener("click", () => {
+  templateBox.style.display = templateBox.style.display === "none" ? "block" : "none";
+});
+
+let templateSaveTimer = null;
+templateBox.addEventListener("input", () => {
+  currentTemplate = templateBox.value;
+  clearTimeout(templateSaveTimer);
+  templateSaveTimer = setTimeout(() => saveSettings({ template: currentTemplate }), 300);
+});
+
+// โหลดค่าที่บันทึกไว้ (async — แผงถูกวาดด้วยค่า default ไปก่อนแล้ว)
+loadSettings().then(settings => {
+  currentTemplate = settings.template;
+  templateBox.value = settings.template;
+  targetSelect.value = settings.target;
+  autoFillToggle.checked = settings.autoFill;
+});
+
+function sendToAI(questionsText, button, idleLabel) {
+  const target = targetSelect.value;
+  let template = currentTemplate || DEFAULT_TEMPLATE;
+  if (!template.includes("{{questions}}")) template += "\n\n{{questions}}";
+  let prompt = template.replace("{{questions}}", questionsText);
+
+  // Auto-Fill ต้องได้บรรทัดสรุปกลับมา จึงต่อคำสั่ง format ท้าย prompt
+  if (autoFillToggle.checked && !prompt.includes("ANSWERS:")) {
+    prompt += ANSWER_FORMAT_HINT;
   }
 
-  // Create container for button
+  // เปิดแท็บก่อน แบบ synchronous ขณะที่ user gesture ยังอยู่ —
+  // ถ้า await ก่อนเปิด อาจโดน popup blocker
+  window.open(AI_TARGETS[target].url, "_blank", "noopener");
+  savePendingPrompt(prompt, target); // ฝั่ง inject รอ poll อยู่แล้ว จึงไม่ต้องกลัว race
+
+  button.innerText = "✅ ส่งแล้ว!";
+  setTimeout(() => button.innerText = idleLabel, 1500);
+}
+
+sendAllBtn.addEventListener("click", () => {
+  sendToAI(collectAllQuestions(), sendAllBtn, "🤖 Send to AI");
+});
+
+// === ปุ่ม Copy / Send แยกแต่ละข้อ ===
+function stylePillButton(button, background, borderColor) {
+  button.type = "button";
+  button.style.padding = "7px 14px";
+  button.style.borderRadius = "120px";
+  button.style.background = background;
+  button.style.color = "#fff";
+  button.style.boxShadow = "0 2px 8px 0 rgba(0,0,0,0.18)";
+  button.style.border = "1px solid " + borderColor;
+  button.style.textShadow = "0 1px 2px #000a";
+  button.style.backdropFilter = "blur(0.3px)";
+  button.style.transition = "box-shadow 0.3s, background 0.3s";
+  button.style.cursor = "pointer";
+}
+
+questionList.forEach((question, idx) => {
   const container = document.createElement("div");
   container.style.marginTop = "8px";
-  container.style.marginLeft = "10px";
+  container.style.display = "flex";
+  container.style.gap = "8px";
+  if (question.kind === "legend") container.style.marginLeft = "10px";
+  if (question.kind === "wrapper") container.style.marginBottom = "8px";
 
-  // Create copy button
+  const copyLabel = question.kind === "legend" ? "📋 Copy with choice" : "📋 Copy ข้อนี้";
+
   const copyBtn = document.createElement("button");
-  copyBtn.innerText = "📋 Copy with choice";
-  copyBtn.type = "button";
-  copyBtn.style.padding = "7px 14px";
-  copyBtn.style.borderRadius = "120px";
-  copyBtn.style.background = "rgba(40, 40, 40, 0.95)";
-  copyBtn.style.color = "#fff";
-  copyBtn.style.boxShadow = "0 2px 8px 0 rgba(0,0,0,0.18)";
-  copyBtn.style.border = "1px solid #444";
-  copyBtn.style.textShadow = "0 1px 2px #000a";
-  copyBtn.style.backdropFilter = "blur(0.3px)";
-  copyBtn.style.transition = "box-shadow 0.3s, background 0.3s";
-  copyBtn.style.cursor = "pointer";
+  copyBtn.innerText = copyLabel;
+  stylePillButton(copyBtn, "rgba(40, 40, 40, 0.95)", "#444");
 
   copyBtn.addEventListener("click", () => {
-    let textToCopy = legendText;
-    
-    if (globalToggle.checked && choices.length > 0) {
-      textToCopy += "\n\nตัวเลือก:\n";
-      choices.forEach((choice, i) => {
-        textToCopy += `${i + 1}. ${choice}\n`;
-      });
-    }
-
+    const textToCopy = buildQuestionText(question, idx, globalToggle.checked);
     navigator.clipboard.writeText(textToCopy).then(() => {
       copyBtn.innerText = "✅ คัดลอกแล้ว!";
-      setTimeout(() => copyBtn.innerText = "📋 Copy with choice", 1500);
+      setTimeout(() => copyBtn.innerText = copyLabel, 1500);
     });
+  });
+
+  const sendBtn = document.createElement("button");
+  sendBtn.innerText = "🤖 Send to AI";
+  stylePillButton(sendBtn, "rgba(90, 60, 150, 0.95)", "#8b5cf6");
+
+  sendBtn.addEventListener("click", () => {
+    sendToAI(buildQuestionText(question, idx, globalToggle.checked), sendBtn, "🤖 Send to AI");
   });
 
   container.appendChild(copyBtn);
-  legend.parentElement.insertBefore(container, legend.nextSibling);
+  container.appendChild(sendBtn);
+
+  if (question.kind === "legend") {
+    question.node.parentElement.insertBefore(container, question.node.nextSibling);
+  } else {
+    question.node.appendChild(container);
+  }
 });
 
-// === ปุ่ม Copy แยกแต่ละข้อ (Formulation elements) ===
-const questions = document.querySelectorAll(".formulation.clearfix");
+// === Auto-Fill: เติมคำตอบที่ได้จากแท็บ AI ===
+function normalizeText(text) {
+  return text
+    .toLowerCase()
+    .replace(/[\s ]+/g, " ")
+    .replace(/[.,;:!?()[\]{}"'`\-–—]/g, "")
+    .trim();
+}
 
-questions.forEach((q, idx) => {
-  const qtextDiv = q.querySelector(".qtext");
-  const answerDiv = q.querySelector(".answer");
+// "3" / "ข้อ 3" / "C" / "ค" -> index ของตัวเลือก, -1 ถ้าแปลงไม่ได้
+function resolveChoiceIndex(question, rawValue) {
+  if (rawValue === undefined || rawValue === null) return -1;
 
-  if (!qtextDiv) return;
-
-  let textToCopy = `คำถาม ${idx + 1}: ` + qtextDiv.innerText.trim();
-
-  if (answerDiv) {
-    const answers = answerDiv.querySelectorAll(".d-flex.w-auto");
-    answers.forEach(ans => {
-      textToCopy += "\n" + ans.innerText.trim();
-    });
+  const value = String(rawValue).trim();
+  const digits = value.match(/(\d+)/);
+  if (digits) {
+    const index = parseInt(digits[1], 10) - 1;
+    if (index >= 0 && index < question.choices.length) return index;
   }
 
-  const copyBtn = document.createElement("button");
-  copyBtn.innerText = "📋 Copy ข้อนี้";
-  copyBtn.type = "button";
-  copyBtn.style.marginTop = "8px";
-  copyBtn.style.padding = "7px 14px"; // smaller
-  copyBtn.style.borderRadius = "120px"; // smaller radius
-  copyBtn.style.background = "rgba(40, 40, 40, 0.95)";
-  copyBtn.style.color = "#fff";
-  copyBtn.style.boxShadow = "0 2px 8px 0 rgba(0,0,0,0.18)";
-  copyBtn.style.border = "1px solid #444";
-  copyBtn.style.textShadow = "0 1px 2px #000a";
-  copyBtn.style.backdropFilter = "blur(0.3px)"; // less blur
-  copyBtn.style.transition = "box-shadow 0.3s, background 0.3s";
+  const letter = value.match(/^[A-Za-z]$/);
+  if (letter) {
+    const index = letter[0].toUpperCase().charCodeAt(0) - 65;
+    if (index >= 0 && index < question.choices.length) return index;
+  }
 
-  copyBtn.addEventListener("click", () => {
-    navigator.clipboard.writeText(textToCopy).then(() => {
-      copyBtn.innerText = "✅ คัดลอกแล้ว!";
-      setTimeout(() => copyBtn.innerText = "📋 Copy ข้อนี้", 1500);
-    });
+  const thai = "กขคง".indexOf(value);
+  if (thai >= 0 && thai < question.choices.length) return thai;
+
+  return -1;
+}
+
+// ตัดคำตอบเป็นบล็อกต่อข้อ: บรรทัดที่ขึ้นต้นด้วย "คำถาม N", "ข้อ N" หรือ "N."
+function splitAnswerBlocks(replyText) {
+  const blocks = {};
+  let current = null;
+
+  replyText.split("\n").forEach(line => {
+    const marker = line.match(/^\s*(?:\*\*)?(?:ข้อ\s*|คำถาม\s*)?(\d+)\s*[.):：]/);
+    if (marker) {
+      current = marker[1];
+      if (!blocks[current]) blocks[current] = "";
+    }
+    if (current) blocks[current] += line + "\n";
   });
 
-  q.appendChild(copyBtn);
+  return blocks;
+}
+
+// สำรอง: เทียบข้อความตัวเลือกกับบล็อกคำตอบ เลือกตัวที่ยาวที่สุดที่โผล่ในบล็อก
+function matchChoiceByText(question, block) {
+  if (!block) return -1;
+
+  const haystack = normalizeText(block);
+  let best = -1;
+  let bestLength = 0;
+
+  question.choices.forEach((choice, index) => {
+    const needle = normalizeText(choice.text);
+    if (needle.length < 2 || !haystack.includes(needle)) return;
+    if (needle.length > bestLength) {
+      best = index;
+      bestLength = needle.length;
+    }
+  });
+
+  return best;
+}
+
+function highlightChoice(el) {
+  const previousOutline = el.style.outline;
+  const previousRadius = el.style.borderRadius;
+  el.style.outline = "2px solid #4CAF50";
+  el.style.borderRadius = "6px";
+  setTimeout(() => {
+    el.style.outline = previousOutline;
+    el.style.borderRadius = previousRadius;
+  }, 3000);
+}
+
+function fillAnswers(replyText) {
+  const answerMap = parseAnswerLine(replyText) || {};
+  const blocks = splitAnswerBlocks(replyText);
+
+  let filled = 0;
+  const skipped = [];
+
+  questionList.forEach((question, idx) => {
+    const number = String(idx + 1);
+
+    let choiceIndex = resolveChoiceIndex(question, answerMap[number]);
+    if (choiceIndex < 0) choiceIndex = matchChoiceByText(question, blocks[number]);
+
+    const choice = choiceIndex >= 0 ? question.choices[choiceIndex] : null;
+    if (!choice || !choice.input) {
+      skipped.push(number);
+      return;
+    }
+
+    // ติ๊กเฉพาะ input ในตัวเลือกเท่านั้น — ไม่แตะปุ่ม Submit ของข้อสอบ
+    choice.input.click();
+    highlightChoice(choice.el);
+    filled += 1;
+  });
+
+  let message = `เติมคำตอบแล้ว ${filled}/${questionList.length} ข้อ`;
+  if (skipped.length > 0) {
+    const shown = skipped.slice(0, 10).join(", ");
+    message += ` (ข้ามข้อ ${shown}${skipped.length > 10 ? " ..." : ""})`;
+  }
+  message += " — ตรวจก่อนกด Submit เอง";
+  showToast(message, null, 8000);
+}
+
+let isFilling = false;
+
+async function tryFill() {
+  if (isFilling || questionList.length === 0) return;
+  isFilling = true;
+
+  try {
+    const settings = await loadSettings();
+    if (!settings.autoFill) return;
+
+    const pending = await consumeAnswers();
+    if (!pending || !pending.replyText) return;
+
+    fillAnswers(pending.replyText);
+  } finally {
+    isFilling = false;
+  }
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes[ANSWERS_KEY] && changes[ANSWERS_KEY].newValue) {
+    tryFill();
+  }
 });
+
+// เผื่อคำตอบมาถึงตอนแท็บนี้ยังโหลดไม่เสร็จ
+tryFill();

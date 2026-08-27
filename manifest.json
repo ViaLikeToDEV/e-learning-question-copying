@@ -1,13 +1,23 @@
 {
   "manifest_version": 3,
   "name": "Copy Question Text",
-  "version": "1.0",
-  "description": "เพิ่มปุ่ม Copy ข้อความโจทย์ด้านล่างของคำถาม",
-  "permissions": ["clipboardWrite"],
+  "version": "1.1",
+  "description": "เพิ่มปุ่ม Copy ข้อความโจทย์ด้านล่างของคำถาม และส่งคำถามเข้าช่องแชท ChatGPT / Gemini / Claude",
+  "permissions": ["clipboardWrite", "storage"],
   "content_scripts": [
     {
       "matches": ["https://mooc.buu.ac.th/*"],
-      "js": ["content.js"]
+      "js": ["shared.js", "content.js"]
+    },
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*",
+        "https://gemini.google.com/*",
+        "https://claude.ai/*"
+      ],
+      "js": ["shared.js", "ai-inject.js"],
+      "run_at": "document_idle"
     }
   ]
 }
