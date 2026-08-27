@@ -8,6 +8,7 @@ const COMPOSER_POLL_MS = 200;
 
 const REPLY_WAIT_MS = 15 * 60 * 1000; // เผื่อผู้ใช้นั่งแก้ prompt ก่อนกดส่ง
 const REPLY_IDLE_MS = 2000; // สำรอง: ไม่มีอะไรขยับ 2 วิ = พิมพ์จบ
+const REPLY_SETTLE_MS = 900; // รอข้อความนิ่ง หลังสัญญาณกำลังพิมพ์หายไป
 const REPLY_HEARTBEAT_MS = 1000; // ตัวสำรองของ MutationObserver (ถูก throttle ได้)
 
 function findTargetKeyForHost() {
@@ -141,7 +142,8 @@ let activeWatch = null; // ให้ปุ่ม "ดึงคำตอบตอ
 
 // MutationObserver เป็นตัวขับหลัก จึงยังทำงานเมื่อผู้ใช้สลับไปแท็บอื่น
 // (setInterval ในแท็บพื้นหลังถูก Chrome throttle เหลือ ~1 ครั้ง/นาที)
-function watchForReply(target) {
+// onState(name) ถูกเรียกครั้งเดียวตอน AI เริ่มพิมพ์ — ใช้อัปเดตข้อความสถานะ
+function watchForReply(target, onState) {
   return new Promise(resolve => {
     // baseline เป็น "ข้อความ" ไม่ใช่จำนวน node เพราะเว็บ AI unmount
     // ข้อความที่เลื่อนพ้นจอ ทำให้จำนวนลดกลับได้
@@ -152,12 +154,14 @@ function watchForReply(target) {
     let lastChangeAt = Date.now();
     let deadline = Date.now() + REPLY_WAIT_MS;
     let done = false;
+    let settleTimer = null;
 
     const finish = value => {
       if (done) return;
       done = true;
       observer.disconnect();
       clearInterval(heartbeat);
+      clearTimeout(settleTimer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       activeWatch = null;
       resolve(value || null);
@@ -174,14 +178,25 @@ function watchForReply(target) {
       }
 
       if (isStreaming(target)) {
+        if (!sawStreaming && onState) onState("streaming");
         sawStreaming = true;
         lastChangeAt = Date.now();
         deadline = Date.now() + REPLY_WAIT_MS; // เริ่มพิมพ์แล้ว ต่ออายุให้
         return;
       }
 
-      // เคยเห็นสัญญาณกำลังพิมพ์ แล้วหายไป = จบแน่นอน
-      if (sawStreaming && bestText) return finish(bestText);
+      // เคยเห็นสัญญาณกำลังพิมพ์ แล้วหายไป — ยังจบไม่ได้ทันที
+      // ChatGPT เอาปุ่ม Stop ออกตั้งแต่ stream จบฝั่ง server ทั้งที่ยัง render
+      // ก้อนสุดท้ายไม่เสร็จ ถ้าคว้าข้อความตอนนั้นบรรทัด ANSWERS จะขาดท้าย
+      // ผลคือข้อสุดท้ายไม่ถูกเติมทุกครั้ง — รอให้ข้อความหยุดยาวขึ้นก่อน
+      if (sawStreaming && bestText) {
+        if (Date.now() - lastChangeAt > REPLY_SETTLE_MS) return finish(bestText);
+
+        // นัดเช็คเองตอนครบเวลา ไม่ต้องรอ heartbeat รอบถัดไป
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(check, REPLY_SETTLE_MS);
+        return;
+      }
 
       // สำรองเมื่อ selector ของสัญญาณพัง: ไม่มีอะไรขยับมาสักพัก
       if (bestText && Date.now() - lastChangeAt > REPLY_IDLE_MS) return finish(bestText);
@@ -213,17 +228,26 @@ function watchForReply(target) {
 
 async function collectReply(targetKey, watchToast) {
   const target = AI_TARGETS[targetKey];
-  const reply = await watchForReply(target);
+
+  const reply = await watchForReply(target, () => {
+    if (watchToast) watchToast.setMessage("กำลังรับคำตอบ — ปล่อยแท็บนี้ทิ้งไว้ได้เลย");
+  });
 
   if (watchToast) watchToast.remove();
 
   if (!reply) {
-    showToast("ไม่พบคำตอบจาก AI (หมดเวลารอ)", () => collectReply(targetKey));
+    showToast(
+      "รอคำตอบจนหมดเวลาแล้วยังไม่มา — กดลองใหม่เพื่อเฝ้าดูอีกครั้ง",
+      () => collectReply(targetKey),
+      0,
+      "ลองใหม่",
+      "alert"
+    );
     return;
   }
 
   await saveAnswers(reply, targetKey);
-  showToast("ส่งคำตอบกลับไปหน้า MOOC แล้ว", null, 5000);
+  showToast("ส่งคำตอบกลับไปหน้า MOOC แล้ว", null, 5000, null, "signal");
 }
 
 async function attemptInjection(targetKey, text) {
@@ -231,12 +255,24 @@ async function attemptInjection(targetKey, text) {
   const composer = await waitForComposer(target);
 
   if (!composer) {
-    showToast("ไม่พบช่องแชท (ยังไม่ได้ล็อกอิน?)", () => attemptInjection(targetKey, text));
+    showToast(
+      `เปิดช่องแชทไม่เจอ — ล็อกอิน ${target.label} แล้วกดลองใหม่`,
+      () => attemptInjection(targetKey, text),
+      0,
+      "ลองใหม่",
+      "alert"
+    );
     return;
   }
 
   if (!injectText(composer, text)) {
-    showToast("ใส่ข้อความไม่สำเร็จ", () => attemptInjection(targetKey, text));
+    showToast(
+      "วางคำถามลงช่องแชทไม่สำเร็จ — คลิกที่ช่องแชทก่อน แล้วกดลองใหม่",
+      () => attemptInjection(targetKey, text),
+      0,
+      "ลองใหม่",
+      "alert"
+    );
     return;
   }
 
@@ -249,11 +285,13 @@ async function attemptInjection(targetKey, text) {
         if (activeWatch) activeWatch.grabNow();
       },
       0,
-      "ดึงคำตอบตอนนี้"
+      "ดึงคำตอบตอนนี้",
+      "standby",
+      true // แถบสแกนใต้ toast บอกว่ายังเฝ้าดูอยู่
     );
     collectReply(targetKey, watchToast);
   } else {
-    showToast("ใส่คำถามแล้ว — กด Enter เพื่อส่ง");
+    showToast("ใส่คำถามแล้ว — กด Enter เพื่อส่ง", null, 4000, null, "signal");
   }
 }
 

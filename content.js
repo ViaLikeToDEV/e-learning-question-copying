@@ -1,120 +1,9 @@
-// === Container for top controls ===
-const controlsContainer = document.createElement("div");
-controlsContainer.style.position = "fixed";
-controlsContainer.style.top = "8px";
-controlsContainer.style.right = "8px";
-controlsContainer.style.zIndex = "9999";
-controlsContainer.style.display = "flex";
-controlsContainer.style.flexDirection = "column";
-controlsContainer.style.gap = "8px";
-controlsContainer.style.alignItems = "stretch";
-controlsContainer.style.padding = "10px 16px";
-controlsContainer.style.background = "rgba(30, 30, 30, 0.98)";
-controlsContainer.style.border = "1px solid #555";
-controlsContainer.style.borderRadius = "12px";
-controlsContainer.style.boxShadow = "0 2px 12px 0 rgba(0,0,0,0.35)";
-controlsContainer.style.backdropFilter = "blur(8px)";
-controlsContainer.style.userSelect = "none";
-document.body.appendChild(controlsContainer);
+// === BUU MOOC: collect questions, relay them to an AI chat, fill answers back ===
 
-// แถวปุ่มหลัก (แผงกางลงเป็นแนวตั้งเมื่อเปิดกล่อง template)
-const controlsRow = document.createElement("div");
-controlsRow.style.display = "flex";
-controlsRow.style.gap = "12px";
-controlsRow.style.alignItems = "center";
-controlsContainer.appendChild(controlsRow);
+injectStyles();
 
-// === Draggable functionality ===
-let isDragging = false;
-let dragOffsetX = 0;
-let dragOffsetY = 0;
-
-controlsContainer.addEventListener("mousedown", (e) => {
-  // Check if clicked element is a button or input
-  const isClickable = e.target.tagName === "BUTTON" ||
-                      e.target.tagName === "INPUT" ||
-                      e.target.tagName === "LABEL" ||
-                      e.target.tagName === "TEXTAREA" ||
-                      e.target.tagName === "SELECT" ||
-                      e.target.closest("label") !== null;
-
-  if (!isClickable) {
-    isDragging = true;
-    dragOffsetX = e.clientX - controlsContainer.getBoundingClientRect().left;
-    dragOffsetY = e.clientY - controlsContainer.getBoundingClientRect().top;
-    controlsContainer.style.cursor = "grabbing";
-    e.preventDefault();
-  }
-});
-
-document.addEventListener("mousemove", (e) => {
-  if (isDragging) {
-    controlsContainer.style.right = "auto";
-    controlsContainer.style.top = Math.max(0, e.clientY - dragOffsetY) + "px";
-    controlsContainer.style.left = Math.max(0, e.clientX - dragOffsetX) + "px";
-  }
-}, { passive: true });
-
-document.addEventListener("mouseup", () => {
-  if (isDragging) {
-    isDragging = false;
-    controlsContainer.style.cursor = "grab";
-  }
-}, { passive: true });
-
-// === Checkbox ในแผง ===
-function createToggle(text, checked, title) {
-  const container = document.createElement("div");
-  container.style.display = "flex";
-  container.style.alignItems = "center";
-  container.style.gap = "8px";
-  container.style.padding = "4px 8px";
-  container.style.background = "rgba(60, 60, 60, 0.8)";
-  container.style.borderRadius = "6px";
-  container.style.border = "1px solid #666";
-  if (title) container.title = title;
-
-  const input = document.createElement("input");
-  input.type = "checkbox";
-  input.checked = checked;
-  input.style.cursor = "pointer";
-  input.style.width = "18px";
-  input.style.height = "18px";
-  input.style.accentColor = "#4CAF50";
-
-  const label = document.createElement("label");
-  label.innerText = text;
-  label.style.cursor = "pointer";
-  label.style.fontSize = "12px";
-  label.style.color = "#e0e0e0";
-  label.style.fontWeight = "500";
-  label.style.userSelect = "none";
-  label.style.margin = "0";
-  label.style.whiteSpace = "nowrap";
-
-  label.addEventListener("click", () => {
-    input.click();
-  });
-
-  container.appendChild(input);
-  container.appendChild(label);
-  controlsRow.appendChild(container);
-  return input;
-}
-
-// === Global toggle for including choices ===
-const globalToggle = createToggle("Include Choices", true);
-
-// === Auto-Fill: เอาคำตอบจากแท็บ AI กลับมาติ๊กให้ ===
-const autoFillToggle = createToggle(
-  "Auto-Fill",
-  false,
-  "เมื่อ AI ตอบเสร็จ ให้ติ๊กคำตอบในข้อสอบอัตโนมัติ (ไม่กด Submit ให้)"
-);
-
-autoFillToggle.addEventListener("change", () => {
-  saveSettings({ autoFill: autoFillToggle.checked });
-});
+// เคยมีฟีเจอร์จำคำตอบไว้เติมซ้ำหลัง refresh — เลิกใช้แล้ว เก็บกวาดของเก่าที่ค้างอยู่
+chrome.storage.local.remove("answerCache");
 
 // === เก็บโจทย์ + ตัวเลือกของทุกข้อไว้เป็น object เดียวกัน ===
 // ใช้ร่วมกันทั้งปุ่ม Copy, ปุ่ม Send to AI และการเติมคำตอบ
@@ -210,177 +99,219 @@ const questionList = collectQuestions();
 function collectAllQuestions() {
   let allText = "";
   questionList.forEach((question, idx) => {
-    allText += buildQuestionText(question, idx, globalToggle.checked) + "\n\n";
+    allText += buildQuestionText(question, idx, includeChoicesToggle.checked) + "\n\n";
   });
   return allText;
 }
 
-// === ปุ่ม Copy All (อยู่ในคอนเทนเนอร์ top controls) ===
-const copyAllBtn = document.createElement("button");
-copyAllBtn.innerText = "📋 Copy All Questions";
-copyAllBtn.type = "button"; // ป้องกันการ submit
-copyAllBtn.style.padding = "8px 18px";
-copyAllBtn.style.borderRadius = "6px";
-copyAllBtn.style.background = "rgba(40, 130, 200, 0.9)";
-copyAllBtn.style.color = "#fff";
-copyAllBtn.style.boxShadow = "0 2px 8px 0 rgba(0,0,0,0.25)";
-copyAllBtn.style.border = "1px solid #2196F3";
-copyAllBtn.style.textShadow = "0 1px 2px #000a";
-copyAllBtn.style.transition = "box-shadow 0.3s, background 0.3s, transform 0.15s";
-copyAllBtn.style.cursor = "pointer";
-copyAllBtn.style.fontSize = "13px";
-copyAllBtn.style.fontWeight = "600";
-copyAllBtn.style.whiteSpace = "nowrap";
+// === แผงควบคุม ===
 
-copyAllBtn.addEventListener("mouseover", () => {
-  copyAllBtn.style.background = "rgba(50, 150, 220, 0.95)";
-  copyAllBtn.style.boxShadow = "0 4px 12px 0 rgba(0,0,0,0.35)";
+const panel = el("div", "qr-root qr-panel");
+panel.dataset.collapsed = "0";
+panel.dataset.ready = "0";
+panel.dataset.animating = "0";
+const shell = el("div", "qr-shell");
+panel.appendChild(shell);
+
+// --- header (ทั้งแถบคือที่จับลาก) ---
+const head = el("div", "qr-head", { tabIndex: 0 });
+head.setAttribute("aria-label", "Quiz Relay — ลากเพื่อย้าย หรือกดลูกศรเพื่อขยับทีละก้าว");
+const grip = el("span", "qr-grip");
+grip.setAttribute("aria-hidden", "true");
+head.appendChild(grip);
+head.appendChild(el("span", "qr-title", { textContent: "Quiz Relay" }));
+
+const headCount = el("span", "qr-head-count", { textContent: String(questionList.length) });
+head.appendChild(headCount);
+
+const collapseBtn = el("button", "qr-icon-btn qr-collapse", { type: "button", textContent: "⌃" });
+collapseBtn.title = "ย่อ / กางแผง";
+collapseBtn.setAttribute("aria-expanded", "true");
+head.appendChild(collapseBtn);
+shell.appendChild(head);
+
+// --- ตัวแผง (ย่อได้ทั้งก้อน) ---
+const bodyFold = createFold();
+bodyFold.open(true);
+shell.appendChild(bodyFold.root);
+const body = bodyFold.inner;
+
+// --- signal strip: บอกจำนวนข้อ ปลายทาง และสถานะการรับส่ง ---
+const strip = el("div", "qr-strip");
+strip.dataset.state = "idle";
+const stripCount = el("span", "qr-strip-count");
+strip.appendChild(stripCount);
+strip.appendChild(el("span", "qr-strip-line"));
+
+const targetSelect = el("select", "qr-channel");
+targetSelect.title = "เลือกเว็บ AI ปลายทาง";
+Object.keys(AI_TARGETS).forEach(key => {
+  targetSelect.appendChild(el("option", null, { value: key, textContent: AI_TARGETS[key].label }));
+});
+targetSelect.value = DEFAULT_TARGET;
+strip.appendChild(targetSelect);
+body.appendChild(strip);
+
+let stripResetTimer = null;
+
+// state: "idle" | "send" | "wait" | "recv"
+function setStripState(state, holdMs) {
+  clearTimeout(stripResetTimer);
+
+  // ต้องล้างค่าก่อนแล้วบังคับ reflow ไม่งั้น animation เดิมไม่เริ่มรอบใหม่
+  strip.dataset.state = "idle";
+  void strip.offsetWidth;
+  strip.dataset.state = state;
+
+  if (holdMs) stripResetTimer = setTimeout(() => (strip.dataset.state = "idle"), holdMs);
+}
+
+// --- ปุ่มหลัก ---
+const actions = el("div", "qr-actions");
+const copyAllBtn = createButton("Copy all", "ghost");
+copyAllBtn.title = "คัดลอกทุกข้อในหน้านี้ไปยังคลิปบอร์ด";
+const sendAllBtn = createButton("Send to ChatGPT", "primary");
+sendAllBtn.title = "เปิดแท็บ AI แล้ววางคำถามทุกข้อลงในช่องแชท";
+actions.appendChild(copyAllBtn);
+actions.appendChild(sendAllBtn);
+body.appendChild(actions);
+
+// --- สวิตช์ ---
+const switches = el("div", "qr-switches");
+const includeChoices = createSwitch(
+  "Include choices",
+  true,
+  "ต่อท้ายตัวเลือกของแต่ละข้อไปกับคำถามด้วย"
+);
+const autoFill = createSwitch(
+  "Auto-fill answers",
+  false,
+  "เมื่อ AI ตอบเสร็จ ให้ติ๊กคำตอบในข้อสอบอัตโนมัติ (ไม่กด Submit ให้)"
+);
+switches.appendChild(includeChoices.root);
+switches.appendChild(autoFill.root);
+body.appendChild(switches);
+
+const includeChoicesToggle = includeChoices.input;
+const autoFillToggle = autoFill.input;
+
+// --- prompt template ---
+const disclosure = el("div", "qr-disclosure");
+const templateHead = el("button", "qr-disc-head", { type: "button" });
+templateHead.setAttribute("aria-expanded", "false");
+templateHead.appendChild(el("span", null, { textContent: "Prompt template" }));
+templateHead.appendChild(el("span", "qr-chev", { textContent: "⌄" }));
+
+const templateFold = createFold("qr-template-wrap");
+const templateBox = el("textarea", "qr-textarea", {
+  value: DEFAULT_TEMPLATE,
+  spellcheck: false
+});
+templateFold.inner.appendChild(templateBox);
+
+disclosure.appendChild(templateHead);
+disclosure.appendChild(templateFold.root);
+body.appendChild(disclosure);
+
+document.body.appendChild(panel);
+
+// === ตำแหน่งแผง + การลาก ===
+const drag = makeDraggable(panel, head, {
+  margin: 12,
+  onCommit: position => saveSettings({ panel: position })
+});
+drag.resetToDefault();
+
+collapseBtn.addEventListener("click", () => {
+  const collapsed = panel.dataset.collapsed === "1";
+  panel.dataset.collapsed = collapsed ? "0" : "1";
+  collapseBtn.setAttribute("aria-expanded", collapsed ? "true" : "false");
+  bodyFold.open(collapsed);
+  saveSettings({ collapsed: !collapsed });
+
+  // ความสูงเพิ่งเปลี่ยน — ดึงกลับเข้าจอถ้ากางแล้วล้น
+  setTimeout(drag.reflow, 260);
 });
 
-copyAllBtn.addEventListener("mouseout", () => {
-  copyAllBtn.style.background = "rgba(40, 130, 200, 0.9)";
-  copyAllBtn.style.boxShadow = "0 2px 8px 0 rgba(0,0,0,0.25)";
+templateHead.addEventListener("click", () => {
+  const open = !templateFold.isOpen();
+  templateFold.open(open);
+  templateHead.setAttribute("aria-expanded", open ? "true" : "false");
+  setTimeout(drag.reflow, 260);
 });
 
-controlsRow.appendChild(copyAllBtn);
+// === สถานะเริ่มต้นของ strip ===
+function channelLabel() {
+  return AI_TARGETS[targetSelect.value].label;
+}
 
-copyAllBtn.addEventListener("click", () => {
-  navigator.clipboard.writeText(collectAllQuestions()).then(() => {
-    copyAllBtn.innerText = "✅ คัดลอกทั้งหมดแล้ว!";
-    setTimeout(() => copyAllBtn.innerText = "📋 Copy All Questions", 2000);
+function refreshStrip() {
+  if (questionList.length === 0) {
+    strip.dataset.empty = "1";
+    stripCount.textContent = "No questions on this page";
+    return;
+  }
+  strip.dataset.empty = "0";
+  stripCount.textContent = questionList.length + (questionList.length === 1 ? " question" : " questions");
+}
+
+function refreshSendLabel() {
+  setButtonLabel(sendAllBtn, "Send to " + channelLabel());
+}
+
+refreshStrip();
+refreshSendLabel();
+
+if (questionList.length === 0) {
+  copyAllBtn.disabled = true;
+  sendAllBtn.disabled = true;
+}
+
+// === โหลดค่าที่บันทึกไว้ แล้วค่อยเผยแผง (กันค่า default กระพริบ) ===
+let currentTemplate = DEFAULT_TEMPLATE;
+let restored = false; // เคยลากไว้แล้วหรือยัง — ตัดสินว่าจะ reflow หรือรีเซ็ตมุมขวาบน
+
+loadSettings().then(settings => {
+  currentTemplate = settings.template;
+  templateBox.value = settings.template;
+  targetSelect.value = settings.target;
+  autoFillToggle.checked = settings.autoFill;
+  includeChoicesToggle.checked = settings.includeChoices;
+  refreshSendLabel();
+
+  if (settings.collapsed) {
+    panel.dataset.collapsed = "1";
+    collapseBtn.setAttribute("aria-expanded", "false");
+    bodyFold.open(false);
+  }
+
+  if (settings.panel) {
+    drag.setPosition(settings.panel.x, settings.panel.y, false);
+    restored = true;
+  }
+}).finally(() => {
+  // อ่าน settings ไม่ได้ก็ยังต้องเห็นแผง — ไม่งั้นค้างที่ opacity 0
+  panel.dataset.ready = "1";
+
+  // วัดอีกรอบหลัง layout นิ่ง: ตอนสคริปต์รันครั้งแรกความกว้างหน้าต่างอาจยัง
+  // ไม่ใช่ค่าจริง ทำให้แผงไปโผล่กลางจอหรือเลยขอบ
+  requestAnimationFrame(() => {
+    if (restored) drag.reflow();
+    else drag.resetToDefault();
   });
 });
 
-// === ส่งคำถามเข้าช่องแชท AI ===
-let currentTemplate = DEFAULT_TEMPLATE;
-
-const sendAllBtn = document.createElement("button");
-sendAllBtn.innerText = "🤖 Send to AI";
-sendAllBtn.type = "button";
-sendAllBtn.style.padding = "8px 18px";
-sendAllBtn.style.borderRadius = "6px";
-sendAllBtn.style.background = "rgba(120, 80, 200, 0.9)";
-sendAllBtn.style.color = "#fff";
-sendAllBtn.style.boxShadow = "0 2px 8px 0 rgba(0,0,0,0.25)";
-sendAllBtn.style.border = "1px solid #8b5cf6";
-sendAllBtn.style.textShadow = "0 1px 2px #000a";
-sendAllBtn.style.transition = "box-shadow 0.3s, background 0.3s, transform 0.15s";
-sendAllBtn.style.cursor = "pointer";
-sendAllBtn.style.fontSize = "13px";
-sendAllBtn.style.fontWeight = "600";
-sendAllBtn.style.whiteSpace = "nowrap";
-
-sendAllBtn.addEventListener("mouseover", () => {
-  sendAllBtn.style.background = "rgba(140, 100, 220, 0.95)";
-  sendAllBtn.style.boxShadow = "0 4px 12px 0 rgba(0,0,0,0.35)";
-});
-
-sendAllBtn.addEventListener("mouseout", () => {
-  sendAllBtn.style.background = "rgba(120, 80, 200, 0.9)";
-  sendAllBtn.style.boxShadow = "0 2px 8px 0 rgba(0,0,0,0.25)";
-});
-
-controlsRow.appendChild(sendAllBtn);
-
-const targetSelect = document.createElement("select");
-targetSelect.style.padding = "7px 10px";
-targetSelect.style.borderRadius = "6px";
-targetSelect.style.background = "rgba(60, 60, 60, 0.9)";
-targetSelect.style.color = "#e0e0e0";
-targetSelect.style.border = "1px solid #666";
-targetSelect.style.cursor = "pointer";
-targetSelect.style.fontSize = "12px";
-targetSelect.style.fontWeight = "500";
-
-Object.keys(AI_TARGETS).forEach(key => {
-  const option = document.createElement("option");
-  option.value = key;
-  option.innerText = AI_TARGETS[key].label;
-  targetSelect.appendChild(option);
-});
-targetSelect.value = DEFAULT_TARGET;
-
 targetSelect.addEventListener("change", () => {
+  refreshSendLabel();
   saveSettings({ target: targetSelect.value });
 });
 
-controlsRow.appendChild(targetSelect);
-
-const templateToggleBtn = document.createElement("button");
-templateToggleBtn.innerText = "⚙";
-templateToggleBtn.type = "button";
-templateToggleBtn.title = "แก้ไข prompt template";
-templateToggleBtn.style.padding = "7px 12px";
-templateToggleBtn.style.borderRadius = "6px";
-templateToggleBtn.style.background = "rgba(60, 60, 60, 0.9)";
-templateToggleBtn.style.color = "#e0e0e0";
-templateToggleBtn.style.border = "1px solid #666";
-templateToggleBtn.style.cursor = "pointer";
-templateToggleBtn.style.fontSize = "13px";
-controlsRow.appendChild(templateToggleBtn);
-
-// === ปุ่มเติมคำตอบล่าสุด (โผล่เมื่อหน้านี้มี cache) ===
-// MOOC ไม่จำคำตอบให้จนกว่าจะกด Save/Submit เผลอ refresh แล้วคำตอบหาย
-let cachedReply = null;
-
-const refillBtn = document.createElement("button");
-refillBtn.innerText = "♻ เติมคำตอบล่าสุด";
-refillBtn.type = "button";
-refillBtn.title = "เติมคำตอบชุดล่าสุดที่ AI ตอบไว้สำหรับหน้านี้";
-refillBtn.style.display = "none";
-refillBtn.style.padding = "7px 12px";
-refillBtn.style.borderRadius = "6px";
-refillBtn.style.background = "rgba(60, 60, 60, 0.9)";
-refillBtn.style.color = "#e0e0e0";
-refillBtn.style.border = "1px solid #666";
-refillBtn.style.cursor = "pointer";
-refillBtn.style.fontSize = "12px";
-refillBtn.style.whiteSpace = "nowrap";
-controlsRow.insertBefore(refillBtn, templateToggleBtn);
-
-refillBtn.addEventListener("click", () => {
-  if (cachedReply) fillAnswers(cachedReply);
+autoFillToggle.addEventListener("change", () => {
+  saveSettings({ autoFill: autoFillToggle.checked });
 });
 
-function pageKey() {
-  const problem = document.querySelector(".problems-wrapper[data-problem-id]");
-  const id = problem ? problem.getAttribute("data-problem-id") : "";
-  return id || location.pathname;
-}
-
-function formatAge(savedAt) {
-  const minutes = Math.round((Date.now() - savedAt) / 60000);
-  if (minutes < 1) return "เมื่อครู่";
-  if (minutes < 60) return `${minutes} นาทีก่อน`;
-  return `${Math.round(minutes / 60)} ชั่วโมงก่อน`;
-}
-
-loadAnswerCache(pageKey()).then(entry => {
-  if (!entry || !entry.replyText) return;
-  cachedReply = entry.replyText;
-  refillBtn.innerText = `♻ เติมคำตอบล่าสุด (${formatAge(entry.savedAt)})`;
-  refillBtn.style.display = "";
-});
-
-const templateBox = document.createElement("textarea");
-templateBox.value = DEFAULT_TEMPLATE;
-templateBox.spellcheck = false;
-templateBox.style.display = "none";
-templateBox.style.width = "320px";
-templateBox.style.height = "110px";
-templateBox.style.padding = "8px 10px";
-templateBox.style.borderRadius = "6px";
-templateBox.style.background = "rgba(20, 20, 20, 0.95)";
-templateBox.style.color = "#e0e0e0";
-templateBox.style.border = "1px solid #666";
-templateBox.style.fontSize = "12px";
-templateBox.style.fontFamily = "monospace";
-templateBox.style.resize = "vertical";
-templateBox.style.userSelect = "text";
-controlsContainer.appendChild(templateBox);
-
-templateToggleBtn.addEventListener("click", () => {
-  templateBox.style.display = templateBox.style.display === "none" ? "block" : "none";
+includeChoicesToggle.addEventListener("change", () => {
+  saveSettings({ includeChoices: includeChoicesToggle.checked });
 });
 
 let templateSaveTimer = null;
@@ -390,15 +321,14 @@ templateBox.addEventListener("input", () => {
   templateSaveTimer = setTimeout(() => saveSettings({ template: currentTemplate }), 300);
 });
 
-// โหลดค่าที่บันทึกไว้ (async — แผงถูกวาดด้วยค่า default ไปก่อนแล้ว)
-loadSettings().then(settings => {
-  currentTemplate = settings.template;
-  templateBox.value = settings.template;
-  targetSelect.value = settings.target;
-  autoFillToggle.checked = settings.autoFill;
+// === คัดลอก / ส่งทั้งหน้า ===
+copyAllBtn.addEventListener("click", () => {
+  navigator.clipboard.writeText(collectAllQuestions()).then(() => {
+    flashButton(copyAllBtn, "Copied", 1800);
+  });
 });
 
-function sendToAI(questionsText, button, idleLabel) {
+function sendToAI(questionsText, button) {
   const target = targetSelect.value;
   let template = currentTemplate || DEFAULT_TEMPLATE;
   if (!template.includes("{{questions}}")) template += "\n\n{{questions}}";
@@ -414,66 +344,47 @@ function sendToAI(questionsText, button, idleLabel) {
   window.open(AI_TARGETS[target].url, "_blank", "noopener");
   savePendingPrompt(prompt, target); // ฝั่ง inject รอ poll อยู่แล้ว จึงไม่ต้องกลัว race
 
-  button.innerText = "✅ ส่งแล้ว!";
-  setTimeout(() => button.innerText = idleLabel, 1500);
+  // เปิด Auto-Fill = แผงนี้กำลังรอคำตอบกลับ จึงให้ strip วิ่งค้างไว้
+  if (autoFillToggle.checked) setStripState("wait");
+  else setStripState("send", 900);
+
+  flashButton(button, "Sent", 1500);
 }
 
 sendAllBtn.addEventListener("click", () => {
-  sendToAI(collectAllQuestions(), sendAllBtn, "🤖 Send to AI");
+  sendToAI(collectAllQuestions(), sendAllBtn);
 });
 
 // === ปุ่ม Copy / Send แยกแต่ละข้อ ===
-function stylePillButton(button, background, borderColor) {
-  button.type = "button";
-  button.style.padding = "7px 14px";
-  button.style.borderRadius = "120px";
-  button.style.background = background;
-  button.style.color = "#fff";
-  button.style.boxShadow = "0 2px 8px 0 rgba(0,0,0,0.18)";
-  button.style.border = "1px solid " + borderColor;
-  button.style.textShadow = "0 1px 2px #000a";
-  button.style.backdropFilter = "blur(0.3px)";
-  button.style.transition = "box-shadow 0.3s, background 0.3s";
-  button.style.cursor = "pointer";
-}
-
 questionList.forEach((question, idx) => {
-  const container = document.createElement("div");
-  container.style.marginTop = "8px";
-  container.style.display = "flex";
-  container.style.gap = "8px";
-  if (question.kind === "legend") container.style.marginLeft = "10px";
-  if (question.kind === "wrapper") container.style.marginBottom = "8px";
+  const row = el("div", "qr-root qr-qrow");
+  if (question.kind === "legend") row.style.marginLeft = "10px";
+  if (question.kind === "wrapper") row.style.marginBottom = "8px";
 
-  const copyLabel = question.kind === "legend" ? "📋 Copy with choice" : "📋 Copy ข้อนี้";
+  const copyLabel = question.kind === "legend" ? "Copy with choices" : "Copy";
 
-  const copyBtn = document.createElement("button");
-  copyBtn.innerText = copyLabel;
-  stylePillButton(copyBtn, "rgba(40, 40, 40, 0.95)", "#444");
-
+  const copyBtn = createButton(copyLabel, "ghost", "qr-btn-mini");
+  copyBtn.title = "คัดลอกข้อนี้ไปยังคลิปบอร์ด";
   copyBtn.addEventListener("click", () => {
-    const textToCopy = buildQuestionText(question, idx, globalToggle.checked);
+    const textToCopy = buildQuestionText(question, idx, includeChoicesToggle.checked);
     navigator.clipboard.writeText(textToCopy).then(() => {
-      copyBtn.innerText = "✅ คัดลอกแล้ว!";
-      setTimeout(() => copyBtn.innerText = copyLabel, 1500);
+      flashButton(copyBtn, "Copied", 1500);
     });
   });
 
-  const sendBtn = document.createElement("button");
-  sendBtn.innerText = "🤖 Send to AI";
-  stylePillButton(sendBtn, "rgba(90, 60, 150, 0.95)", "#8b5cf6");
-
+  const sendBtn = createButton("Send ▸", "ghost", "qr-btn-mini");
+  sendBtn.title = "ส่งเฉพาะข้อนี้ไปยังเว็บ AI";
   sendBtn.addEventListener("click", () => {
-    sendToAI(buildQuestionText(question, idx, globalToggle.checked), sendBtn, "🤖 Send to AI");
+    sendToAI(buildQuestionText(question, idx, includeChoicesToggle.checked), sendBtn);
   });
 
-  container.appendChild(copyBtn);
-  container.appendChild(sendBtn);
+  row.appendChild(copyBtn);
+  row.appendChild(sendBtn);
 
   if (question.kind === "legend") {
-    question.node.parentElement.insertBefore(container, question.node.nextSibling);
+    question.node.parentElement.insertBefore(row, question.node.nextSibling);
   } else {
-    question.node.appendChild(container);
+    question.node.appendChild(row);
   }
 });
 
@@ -481,7 +392,7 @@ questionList.forEach((question, idx) => {
 function normalizeText(text) {
   return text
     .toLowerCase()
-    .replace(/[\s ]+/g, " ")
+    .replace(/[\s ]+/g, " ")
     .replace(/[.,;:!?()[\]{}"'`\-–—]/g, "")
     .trim();
 }
@@ -546,15 +457,12 @@ function matchChoiceByText(question, block) {
   return best;
 }
 
-function highlightChoice(el) {
-  const previousOutline = el.style.outline;
-  const previousRadius = el.style.borderRadius;
-  el.style.outline = "2px solid #4CAF50";
-  el.style.borderRadius = "6px";
+// ไล่ทีละข้อตามลำดับ ให้เห็นว่าคำตอบถูกเติมข้อไหนบ้าง
+function highlightChoice(el, order) {
   setTimeout(() => {
-    el.style.outline = previousOutline;
-    el.style.borderRadius = previousRadius;
-  }, 3000);
+    el.classList.add("qr-hit");
+    setTimeout(() => el.classList.remove("qr-hit"), 2900);
+  }, prefersReducedMotion() ? 0 : order * 60);
 }
 
 function fillAnswers(replyText) {
@@ -578,37 +486,19 @@ function fillAnswers(replyText) {
 
     // ติ๊กเฉพาะ input ในตัวเลือกเท่านั้น — ไม่แตะปุ่ม Submit ของข้อสอบ
     choice.input.click();
-    highlightChoice(choice.el);
+    highlightChoice(choice.el, filled);
     filled += 1;
   });
+
+  setStripState("recv", 2000);
 
   let message = `เติมคำตอบแล้ว ${filled}/${questionList.length} ข้อ`;
   if (skipped.length > 0) {
     const shown = skipped.slice(0, 10).join(", ");
     message += ` (ข้ามข้อ ${shown}${skipped.length > 10 ? " ..." : ""})`;
   }
-  message += " — ตรวจก่อนกด Submit เอง";
-  showToast(message, null, 8000);
-
-  if (filled > 0) {
-    // เก็บคำตอบดิบไว้เติมซ้ำได้ ถ้าเผลอ refresh
-    cachedReply = replyText;
-    saveAnswerCache(pageKey(), replyText);
-    refillBtn.innerText = "♻ เติมคำตอบล่าสุด (เมื่อครู่)";
-    refillBtn.style.display = "";
-
-    // หน่วงให้ XBlock รับค่า radio ครบก่อน แล้วค่อยให้ MOOC จำคำตอบไว้ที่ server
-    setTimeout(saveQuizAnswers, 300);
-  }
-}
-
-// กดปุ่ม Save ของข้อสอบ (คนละปุ่มกับ Submit และไม่กิน attempt)
-function saveQuizAnswers() {
-  const saveButtons = document.querySelectorAll("button.save.problem-action-btn");
-  if (saveButtons.length === 0) return;
-
-  saveButtons.forEach(button => button.click());
-  showToast("กด Save ของข้อสอบให้แล้ว (ไม่ใช้ attempt)", null, 5000);
+  message += " — กด Save ของข้อสอบเอง แล้วค่อย Submit";
+  showToast(message, null, 8000, null, skipped.length > 0 ? "standby" : "signal");
 }
 
 let isFilling = false;

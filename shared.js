@@ -5,12 +5,9 @@
 
 const PENDING_KEY = "pendingPrompt"; // { text, target, createdAt }
 const ANSWERS_KEY = "pendingAnswers"; // { replyText, target, createdAt }
-const ANSWER_CACHE_KEY = "answerCache"; // { [pageKey]: { replyText, savedAt } }
-const SETTINGS_KEY = "settings"; // { target, template, autoFill }
+const SETTINGS_KEY = "settings"; // { target, template, autoFill, includeChoices, collapsed, panel }
 const PENDING_TTL_MS = 5 * 60 * 1000;
 const ANSWERS_TTL_MS = 10 * 60 * 1000;
-const ANSWER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-const ANSWER_CACHE_MAX = 20;
 
 const DEFAULT_TEMPLATE =
   "ตอบคำถามต่อไปนี้ เลือกคำตอบที่ถูกต้อง พร้อมเหตุผลสั้น ๆ\n\n{{questions}}";
@@ -61,10 +58,52 @@ const AI_TARGETS = {
   }
 };
 
-// textContent ไม่ต้องพึ่ง layout — ใช้ได้แม้แท็บอยู่เบื้องหลังหรือ node ถูกซ่อน
+// tag ที่ต้องนับเป็นคนละบรรทัด
+const BLOCK_TAGS = new Set([
+  "ADDRESS", "ARTICLE", "ASIDE", "BLOCKQUOTE", "DD", "DIV", "DL", "DT",
+  "FIELDSET", "FIGCAPTION", "FIGURE", "FOOTER", "FORM", "H1", "H2", "H3",
+  "H4", "H5", "H6", "HEADER", "HR", "LI", "MAIN", "NAV", "OL", "P", "PRE",
+  "SECTION", "TABLE", "TD", "TH", "TR", "UL"
+]);
+
+// ส่วนที่เป็น UI ของเว็บ ไม่ใช่เนื้อคำตอบ (ปุ่ม Copy ใต้ code block ฯลฯ)
+const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "BUTTON", "SVG"]);
+
+// เดินเองแทน textContent เพราะ textContent ไม่ใส่ newline ให้ระหว่าง block —
+// ChatGPT render ด้วย React ที่ไม่มี whitespace ระหว่าง <p> คำตอบทั้งก้อนจึง
+// กลายเป็นบรรทัดเดียว ทำให้ตัวสำรองที่ตัดคำตอบเป็นบล็อกต่อข้อใช้งานไม่ได้เลย
+// ไม่ใช้ innerText เพราะต้องพึ่ง layout — ใช้ไม่ได้ตอนแท็บอยู่เบื้องหลัง
 function readNodeText(node) {
   if (!node) return "";
-  return node.textContent.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+
+  const parts = [];
+
+  (function walk(current) {
+    if (current.nodeType === Node.TEXT_NODE) {
+      parts.push(current.nodeValue);
+      return;
+    }
+    if (current.nodeType !== Node.ELEMENT_NODE) return;
+
+    const tag = current.tagName.toUpperCase();
+    if (SKIP_TAGS.has(tag)) return;
+    if (tag === "BR") {
+      parts.push("\n");
+      return;
+    }
+
+    const isBlock = BLOCK_TAGS.has(tag);
+    if (isBlock) parts.push("\n");
+    current.childNodes.forEach(walk);
+    if (isBlock) parts.push("\n");
+  })(node);
+
+  return parts
+    .join("")
+    .replace(/[ \t]+/g, " ")
+    .replace(/ ?\n ?/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function savePendingPrompt(text, target) {
@@ -104,33 +143,6 @@ async function consumeAnswers() {
   return pending;
 }
 
-// cache ต่างจาก consumeAnswers ตรงที่ไม่ลบทิ้ง และอยู่ได้ 24 ชม.
-// มีไว้ให้เติมซ้ำได้หลังเผลอ refresh หน้า MOOC
-async function saveAnswerCache(pageKey, replyText) {
-  const stored = await chrome.storage.local.get(ANSWER_CACHE_KEY);
-  const cache = stored[ANSWER_CACHE_KEY] || {};
-
-  cache[pageKey] = { replyText: replyText, savedAt: Date.now() };
-
-  const keys = Object.keys(cache);
-  if (keys.length > ANSWER_CACHE_MAX) {
-    keys
-      .sort((a, b) => cache[a].savedAt - cache[b].savedAt)
-      .slice(0, keys.length - ANSWER_CACHE_MAX)
-      .forEach(key => delete cache[key]);
-  }
-
-  return chrome.storage.local.set({ [ANSWER_CACHE_KEY]: cache });
-}
-
-async function loadAnswerCache(pageKey) {
-  const stored = await chrome.storage.local.get(ANSWER_CACHE_KEY);
-  const entry = (stored[ANSWER_CACHE_KEY] || {})[pageKey];
-  if (!entry) return null;
-  if (Date.now() - entry.savedAt > ANSWER_CACHE_TTL_MS) return null;
-  return entry;
-}
-
 // "ANSWERS: 1=2, 2=4" -> { "1": "2", "2": "4" } ; ไม่เจอบรรทัดสรุปคืน null
 function parseAnswerLine(text) {
   if (!text) return null;
@@ -155,10 +167,16 @@ function parseAnswerLine(text) {
 async function loadSettings() {
   const stored = await chrome.storage.local.get(SETTINGS_KEY);
   const settings = stored[SETTINGS_KEY] || {};
+  const panel = settings.panel;
+  const hasPanel = panel && typeof panel.x === "number" && typeof panel.y === "number";
+
   return {
     target: AI_TARGETS[settings.target] ? settings.target : DEFAULT_TARGET,
     template: typeof settings.template === "string" ? settings.template : DEFAULT_TEMPLATE,
-    autoFill: settings.autoFill === true
+    autoFill: settings.autoFill === true,
+    includeChoices: settings.includeChoices !== false, // default on
+    collapsed: settings.collapsed === true,
+    panel: hasPanel ? { x: panel.x, y: panel.y } : null // null = never dragged
   };
 }
 
@@ -169,51 +187,14 @@ async function saveSettings(patch) {
 
 // ใช้ร่วมกันทั้งหน้า MOOC และหน้าเว็บ AI
 // มีปุ่มในกล่องได้หนึ่งปุ่ม (onAction) — ถ้ามีปุ่ม toast จะไม่หายเอง
-function showToast(message, onAction, durationMs, actionLabel) {
-  const toast = document.createElement("div");
-  toast.style.position = "fixed";
-  toast.style.bottom = "20px";
-  toast.style.right = "20px";
-  toast.style.zIndex = "2147483647";
-  toast.style.display = "flex";
-  toast.style.alignItems = "center";
-  toast.style.gap = "10px";
-  toast.style.maxWidth = "420px";
-  toast.style.padding = "10px 16px";
-  toast.style.background = "rgba(30, 30, 30, 0.98)";
-  toast.style.border = "1px solid #555";
-  toast.style.borderRadius = "12px";
-  toast.style.boxShadow = "0 2px 12px 0 rgba(0,0,0,0.35)";
-  toast.style.color = "#e0e0e0";
-  toast.style.fontSize = "13px";
-  toast.style.fontWeight = "500";
-  toast.style.fontFamily = "system-ui, sans-serif";
-
-  const label = document.createElement("span");
-  label.innerText = message;
-  toast.appendChild(label);
-
-  if (onAction) {
-    const retryBtn = document.createElement("button");
-    retryBtn.innerText = actionLabel || "ลองใหม่";
-    retryBtn.type = "button";
-    retryBtn.style.padding = "5px 12px";
-    retryBtn.style.borderRadius = "6px";
-    retryBtn.style.background = "rgba(40, 130, 200, 0.9)";
-    retryBtn.style.color = "#fff";
-    retryBtn.style.border = "1px solid #2196F3";
-    retryBtn.style.cursor = "pointer";
-    retryBtn.style.fontSize = "12px";
-    retryBtn.style.whiteSpace = "nowrap";
-    retryBtn.addEventListener("click", () => {
-      toast.remove();
-      onAction();
-    });
-    toast.appendChild(retryBtn);
-  } else {
-    setTimeout(() => toast.remove(), durationMs || 3000);
-  }
-
-  document.body.appendChild(toast);
-  return toast;
+// type: "signal" (สำเร็จ) | "standby" (กำลังรอ) | "alert" (ผิดพลาด)
+// คืน handle { remove, setMessage, setState } — ดู Toasts ใน ui.js
+function showToast(message, onAction, durationMs, actionLabel, type, progress) {
+  return Toasts.show(message, {
+    type: type || (onAction ? "standby" : "signal"),
+    duration: onAction ? 0 : durationMs,
+    action: onAction,
+    actionLabel: actionLabel,
+    progress: progress === true
+  });
 }
