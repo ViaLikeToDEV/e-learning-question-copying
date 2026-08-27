@@ -21,55 +21,134 @@ function collectChoices(root, selector) {
   return choices;
 }
 
+// Open edX dropdown problems (<select> ที่มี option ให้เลือก) — option ตัวแรก
+// เป็น placeholder "Select an option" ต้องตัดทิ้ง ไม่งั้นเลขตัวเลือกเลื่อนไปหนึ่ง
+function collectSelectChoices(select) {
+  const choices = [];
+  Array.prototype.forEach.call(select.options, option => {
+    if (option.value.indexOf("dummy_default") >= 0) return;
+    // ใช้ textContent ไม่ใช่ innerText — <option> ไม่ถูก render จึงไม่มี innerText
+    const text = option.textContent.trim();
+    if (!text) return;
+    choices.push({
+      el: select,
+      input: null,
+      select: select,
+      value: option.value,
+      text: text
+    });
+  });
+  return choices;
+}
+
+// เก็บทุกแบบในครั้งเดียว "ตามลำดับใน DOM" — เลข คำถาม N ต้องตรงกับ ข้อ N บนหน้าจอ
+// ไม่งั้นคำตอบที่ AI ส่งกลับมาจะไปลงผิดข้อ
 function collectQuestions() {
   const questions = [];
 
-  // Target legend elements with Thai question text
-  document.querySelectorAll("legend.response-fieldset-legend").forEach(legend => {
-    const fieldset = legend.closest("fieldset");
-    questions.push({
-      kind: "legend",
-      node: legend,
-      questionText: legend.innerText.trim(),
-      choices: fieldset ? collectChoices(fieldset, ".response-label.field-label") : []
-    });
-  });
+  const nodes = document.querySelectorAll(
+    ".wrapper-problem-response, .formulation.clearfix, legend.response-fieldset-legend"
+  );
 
-  // Traditional Moodle formulation questions
-  document.querySelectorAll(".formulation.clearfix").forEach(q => {
-    const qtextDiv = q.querySelector(".qtext");
-    if (!qtextDiv) return;
+  nodes.forEach(node => {
+    // legend ที่อยู่ในกล่องอื่นคือข้อเดียวกับกล่องนั้น — เก็บซ้ำจะได้ข้อผี
+    if (node.tagName === "LEGEND") {
+      if (node.closest(".wrapper-problem-response, .formulation.clearfix")) return;
 
-    const answerDiv = q.querySelector(".answer");
-    questions.push({
-      kind: "formulation",
-      node: q,
-      questionText: qtextDiv.innerText.trim(),
-      choices: answerDiv ? collectChoices(answerDiv, ".d-flex.w-auto") : []
-    });
-  });
+      const fieldset = node.closest("fieldset");
+      questions.push({
+        kind: "legend",
+        node: node,
+        questionText: node.innerText.trim(),
+        choices: fieldset ? collectChoices(fieldset, ".response-label.field-label") : []
+      });
+      return;
+    }
 
-  // Open edX (BUU MOOC): โจทย์อยู่ใน <p> ก่อนหน้า .wrapper-problem-response
-  document.querySelectorAll(".wrapper-problem-response").forEach(wrapper => {
+    // Traditional Moodle formulation questions
+    if (node.classList.contains("formulation")) {
+      const qtextDiv = node.querySelector(".qtext");
+      if (!qtextDiv) return;
+
+      const answerDiv = node.querySelector(".answer");
+      questions.push({
+        kind: "formulation",
+        node: node,
+        questionText: qtextDiv.innerText.trim(),
+        choices: answerDiv ? collectChoices(answerDiv, ".d-flex.w-auto") : []
+      });
+      return;
+    }
+
+    // Open edX (BUU MOOC): .wrapper-problem-response
+    // แบบ dropdown: หนึ่ง <select> = หนึ่งข้อ (บาง problem มีหลายช่องในกล่องเดียว)
+    const selects = node.querySelectorAll("select");
+    if (selects.length > 0) {
+      selects.forEach(select => {
+        questions.push({
+          kind: "select",
+          node: select.closest(".inputtype") || node,
+          questionText: findSelectQuestionText(node, select),
+          choices: collectSelectChoices(select)
+        });
+      });
+      return;
+    }
+
     questions.push({
       kind: "wrapper",
-      node: wrapper,
-      questionText: findWrapperQuestionText(wrapper),
-      choices: collectChoices(wrapper, ".response-label.field-label")
+      node: node,
+      questionText: findWrapperQuestionText(node),
+      choices: collectChoices(node, ".response-label.field-label")
     });
   });
 
   return questions;
 }
 
+// โจทย์แบบ choicegroup: คำสั่งอยู่ใน <p> ต้น wrapper ตัวโจทย์อยู่ใน <legend>
+// ถ้าไม่มีทั้งคู่ค่อยไล่หา element ก่อนหน้า wrapper
 function findWrapperQuestionText(wrapper) {
-  let node = wrapper.previousElementSibling;
-  while (node) {
-    const text = node.innerText.trim();
-    if (text) return text;
-    node = node.previousElementSibling;
+  const parts = [];
+
+  const intro = wrapper.querySelector(":scope > p");
+  if (intro && intro.innerText.trim()) parts.push(intro.innerText.trim());
+
+  const legend = wrapper.querySelector("legend.response-fieldset-legend");
+  if (legend && legend.innerText.trim()) parts.push(legend.innerText.trim());
+
+  if (parts.length === 0) {
+    let node = wrapper.previousElementSibling;
+    while (node) {
+      const text = node.innerText.trim();
+      if (text) {
+        parts.push(text);
+        break;
+      }
+      node = node.previousElementSibling;
+    }
   }
-  return wrapper.getAttribute("aria-label") || "";
+
+  return parts.join("\n") || wrapper.getAttribute("aria-label") || "";
+}
+
+// แบบ dropdown: คำสั่ง (ภาษาไทย) อยู่ใน <p> ใน wrapper ส่วนตัวโจทย์จริงอยู่ใน
+// <label class="problem-group-label"> ของ select นั้น — ต้องเอามาทั้งคู่ ไม่งั้น AI
+// เห็นแค่คำสั่งลอย ๆ ตอบไม่ได้
+function findSelectQuestionText(wrapper, select) {
+  const parts = [];
+
+  const intro = wrapper.querySelector(":scope > p");
+  if (intro && intro.innerText.trim()) parts.push(intro.innerText.trim());
+  if (parts.length === 0) parts.push(findWrapperQuestionText(wrapper));
+
+  const box = select.closest(".inputtype") || wrapper;
+  const label =
+    box.querySelector("label.problem-group-label") ||
+    box.querySelector("label[for='" + select.id + "']");
+  if (label && label.innerText.trim()) parts.push(label.innerText.trim());
+
+  return parts.filter(Boolean).join("\n");
 }
 
 function buildQuestionText(question, idx, includeChoices) {
@@ -359,7 +438,7 @@ sendAllBtn.addEventListener("click", () => {
 questionList.forEach((question, idx) => {
   const row = el("div", "qr-root qr-qrow");
   if (question.kind === "legend") row.style.marginLeft = "10px";
-  if (question.kind === "wrapper") row.style.marginBottom = "8px";
+  if (question.kind === "wrapper" || question.kind === "select") row.style.marginBottom = "8px";
 
   const copyLabel = question.kind === "legend" ? "Copy with choices" : "Copy";
 
@@ -408,9 +487,10 @@ function resolveChoiceIndex(question, rawValue) {
     if (index >= 0 && index < question.choices.length) return index;
   }
 
-  const letter = value.match(/^[A-Za-z]$/);
+  // "B", "B.", "(C)" — แบบ dropdown ตัวเลือกกำกับด้วย A-I อยู่แล้ว AI จึงมักตอบเป็นตัวอักษร
+  const letter = value.match(/^\(?([A-Za-z])(?=[).:\s]|$)/);
   if (letter) {
-    const index = letter[0].toUpperCase().charCodeAt(0) - 65;
+    const index = letter[1].toUpperCase().charCodeAt(0) - 65;
     if (index >= 0 && index < question.choices.length) return index;
   }
 
@@ -465,6 +545,28 @@ function highlightChoice(el, order) {
   }, prefersReducedMotion() ? 0 : order * 60);
 }
 
+// เติมคำตอบหนึ่งข้อ — คืน false ถ้าเติมไม่ได้ (ตัวเลือกไม่มี input/select)
+// ไม่แตะปุ่ม Submit ของข้อสอบไม่ว่ากรณีใด
+function applyChoice(choice) {
+  if (choice.select) {
+    choice.select.value = choice.value;
+    if (choice.select.value !== choice.value) return false;
+
+    // edX ผูก handler ไว้กับ change (ผ่าน jQuery) — ต้อง dispatch เอง
+    // เพราะการตั้ง .value ด้วยสคริปต์ไม่ยิง event ให้
+    choice.select.dispatchEvent(new Event("input", { bubbles: true }));
+    choice.select.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+
+  if (choice.input) {
+    choice.input.click();
+    return true;
+  }
+
+  return false;
+}
+
 function fillAnswers(replyText) {
   const answerMap = parseAnswerLine(replyText) || {};
   const blocks = splitAnswerBlocks(replyText);
@@ -479,13 +581,11 @@ function fillAnswers(replyText) {
     if (choiceIndex < 0) choiceIndex = matchChoiceByText(question, blocks[number]);
 
     const choice = choiceIndex >= 0 ? question.choices[choiceIndex] : null;
-    if (!choice || !choice.input) {
+    if (!choice || !applyChoice(choice)) {
       skipped.push(number);
       return;
     }
 
-    // ติ๊กเฉพาะ input ในตัวเลือกเท่านั้น — ไม่แตะปุ่ม Submit ของข้อสอบ
-    choice.input.click();
     highlightChoice(choice.el, filled);
     filled += 1;
   });
